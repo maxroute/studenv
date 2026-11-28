@@ -27,6 +27,28 @@ export function appendMessageOnce<T extends { id: string }>(messages: T[], messa
   return messages.some((entry) => entry.id === message.id) ? messages : [...messages, message];
 }
 
+/**
+ * Two copies of one chat, as one list in time order. Chat messages are never
+ * deleted, so a message in either copy belongs on screen: a copy that is older
+ * or shorter must not take it away.
+ */
+export function mergeMessages<T extends { id: string; createdAt: string | Date }>(
+  known: readonly T[],
+  incoming: readonly T[],
+): T[] {
+  const byId = new Map<string, T>();
+  for (const message of known) byId.set(message.id, message);
+  // The newer copy of a message wins.
+  for (const message of incoming) byId.set(message.id, message);
+  return [...byId.values()].sort(
+    (first, second) => new Date(first.createdAt).getTime() - new Date(second.createdAt).getTime(),
+  );
+}
+
+/** How often, and how many times, to ask again for a message the chat is missing. */
+export const MISSING_MESSAGE_RETRY_MS = 4_000;
+export const MISSING_MESSAGE_TRIES = 5;
+
 export type PendingMessageState = "sending" | "failed";
 
 /**
