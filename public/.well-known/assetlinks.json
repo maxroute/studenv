@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "online.studenv.app",
+      "sha256_cert_fingerprints": [
+        "8A:49:D8:BB:DD:2F:CE:E9:E8:94:61:09:FC:FE:8A:AC:C4:5F:EF:1E:80:90:86:32:2B:7E:FD:82:19:22:1E:9B"
+      ]
+    }
+  }
+]
