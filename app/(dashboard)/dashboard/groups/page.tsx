@@ -39,6 +39,8 @@ import { toast } from "react-hot-toast";
 import { useDashboardNavigation } from "../../dashboard-navigation";
 import { useStudyGroups, useStudyGroup } from "@/hooks/useStudyGroups";
 import { useGroupInbox, usePageVisible } from "@/hooks/useGroupInbox";
+import { useMessageAlertStore } from "@/hooks/use-message-alerts";
+import { GroupAlertSettings } from "@/components/study/group-alert-settings";
 import { inboxPreview, sortByActivity, unreadLabel } from "@/lib/study-groups/inbox";
 import { BUILT_IN_STUDY_ROOM_TEMPLATES } from "@/lib/utils/study-room-templates";
 import { apiFetcher } from "@/lib/client/fetcher";
@@ -893,6 +895,23 @@ export default function StudyGroupsPage() {
   const openLatestAt = openEntry?.lastMessage?.createdAt;
   const openUnread = openEntry?.unreadCount ?? 0;
 
+  // Message alerts stay quiet for the chat being read.
+  const setOpenChat = useMessageAlertStore((state) => state.setOpenChat);
+  useEffect(() => {
+    setOpenChat(chatOnScreen ? selectedGroupId : null);
+    return () => setOpenChat(null);
+  }, [chatOnScreen, selectedGroupId, setOpenChat]);
+
+  // Tapping a message alert opens that group's chat.
+  const requestedGroupId = useMessageAlertStore((state) => state.requestedGroupId);
+  useEffect(() => {
+    if (!requestedGroupId || !groups.some((group) => group.id === requestedGroupId)) return;
+    setSelectedGroupId(requestedGroupId);
+    setMobileChatOpen(true);
+    setMobileAboutOpen(false);
+    useMessageAlertStore.getState().requestChat(null);
+  }, [requestedGroupId, groups]);
+
   // Reading a chat clears its count, including messages that arrive while it is open.
   useEffect(() => {
     if (chatOnScreen && selectedGroupId && openUnread > 0 && openLatestAt) {
@@ -1635,6 +1654,8 @@ export default function StudyGroupsPage() {
                     <p className="group-hero-about">{activeGroup.description}</p>
                   ) : null}
                 </div>
+
+                <GroupAlertSettings groupId={activeGroup.id} />
 
                 <div className="info-tabs" role="tablist" aria-label="Group info">
                   {(
