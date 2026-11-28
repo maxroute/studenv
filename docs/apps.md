@@ -63,7 +63,7 @@ rules before relying on the `.apk`.
 
 ### Order of work for a release
 1. Run **Build apps** and check the files.
-2. Publish a GitHub Release (for a beta: tag `v1.0.0-beta.1`, marked as a
+2. Publish a GitHub Release (for a beta: tag like `v1.0.0-beta.2`, marked as a
    pre-release) with exactly these file names. The `/beta` page's buttons point
    at that tag, so change `RELEASE` in `app/beta/beta-downloads.tsx` for each
    new release. Names:
@@ -113,6 +113,12 @@ favicon (`public/branding/browser-favicon.png`, an original file the script
 doesn't change). `desktop/scripts/make-icons.js` draws them (`npm run icons` in
 `desktop/`), from a tracing of the website's logo. The website's own header keeps
 its yellow circle.
+
+## Releases
+- **1.0.0 Beta 2:** the launch screens before the opening intro are plain black,
+  with no logo (desktop loading screen, Android launch image, iPhone launch
+  images). Android `versionCode` 2.
+- **1.0.0 Beta 1:** first testers' release.
 
 ## Test record (28 November 2026)
 

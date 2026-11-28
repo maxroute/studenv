@@ -20,7 +20,7 @@ export default function BetaPage() {
         <Link href="/" aria-label="Studenv home">
           <BrandLockup variant="badge" width={32} height={32} textClassName={styles.name} className={styles.brand} />
         </Link>
-        <p className={styles.kicker}>1.0.0 Beta 1 · for testers</p>
+        <p className={styles.kicker}>1.0.0 Beta 2 · for testers</p>
         <h1>Get the Studenv app.</h1>
         <p className={styles.intro}>
           You use the same account and see the same work as on the website. The apps need the internet. This is a beta, so

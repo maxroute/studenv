@@ -50,7 +50,7 @@ jobs:
         run: |
           mkdir -p out
           kind=$([ -n "$KEYSTORE_BASE64" ] && echo release || echo test)
-          apk="out/Studenv-1.0.0-beta.1-android-$kind.apk"
+          apk="out/Studenv-1.0.0-beta.2-android-$kind.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$apk"
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$tools/apksigner" verify --print-certs "$apk" | tee out/signature.txt

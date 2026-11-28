@@ -54,8 +54,9 @@ const ROUNDED = { inset: 0.02, radius: 0.22, markHeight: 0.7 };
 // Apple's Mac grid: an 824 tile on a 1024 canvas.
 const MAC = { inset: 100 / 1024, radius: 0.225, markHeight: 0.68 };
 
-const splash = (width, height) =>
-  svg(width, height, `<rect width="${width}" height="${height}" fill="${BLACK}"/>` + mark(width / 2, height / 2, width * 0.3));
+// Launch screens are plain black, with no logo: the website's opening intro
+// begins black, and nothing should show before it.
+const splash = (width, height) => svg(width, height, `<rect width="${width}" height="${height}" fill="${BLACK}"/>`);
 
 // Portrait iPhone and iPad screens, as [width, height, pixel ratio] in points.
 const SPLASH_SCREENS = require("../../lib/pwa/splash-screens.json");
@@ -141,11 +142,8 @@ app.whenReady().then(async () => {
     // Adaptive icon front layer: 108dp, of which the middle 66dp is always visible.
     const front = 108 * factor;
     write(`${res}/ic_launcher_foreground.png`, await render(window, svg(front, front, mark(front / 2, front / 2, front * 0.48)), front, front));
-    const logo = 160 * factor;
-    write(
-      `android/app/src/main/res/drawable-${name}/splash.png`,
-      await render(window, svg(logo, logo, mark(logo / 2, logo / 2, logo * 0.9)), logo, logo),
-    );
+    const side = 160 * factor;
+    write(`android/app/src/main/res/drawable-${name}/splash.png`, await render(window, splash(side, side), side, side));
   }
   // Google Play and download pages want a 512 square.
   write("android/store-icon-512.png", await png(512, SQUARE));
