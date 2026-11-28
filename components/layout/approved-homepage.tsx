@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import approvedHomepageMarkup from "./approved-homepage-content";
-import { downloadPlatform } from "@/lib/downloads/platform";
 
 export function ApprovedHomepage() {
   useEffect(() => {
@@ -10,11 +9,6 @@ export function ApprovedHomepage() {
     if (!root) return;
 
     root.classList.add("motion-enabled");
-
-    // Downloads: put the visitor's own device first, and hide them in the desktop app.
-    root.classList.toggle("in-app", Boolean(window.studenvDesktop));
-    const platform = downloadPlatform(navigator.userAgent, navigator.maxTouchPoints);
-    if (platform) root.querySelector(`.get-card[data-platform="${platform}"]`)?.classList.add("is-yours");
 
     const pagePaths: Record<string, string> = {
       "/about": "about",

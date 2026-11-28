@@ -6,11 +6,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..", "..");
-// One logo everywhere, as in the website's header: a black mark on Studenv
-// yellow. Where a platform cuts its own icon shape, the yellow fills that shape;
-// everywhere else it is the round badge.
-const INK = "#050505";
-const YELLOW = "#ffde0a";
+// App icons follow the browser favicon (public/branding/browser-favicon.png,
+// which this script leaves alone): the yellow mark on a black tile.
+const BLACK = "#050505";
+const YELLOW = "#ffd814";
 
 // Traced from the website's logo, public/branding/logo-variant1.png (at three
 // times its size), so the icons stay sharp at any size.
@@ -31,37 +30,32 @@ function mark(cx, cy, height) {
   const paths = MARK.map((d) => `<path d="${d}"/>`).join("");
   return (
     `<g transform="translate(${cx} ${cy}) scale(${scale}) translate(${-CENTRE.x} ${-CENTRE.y})">` +
-    `<g fill="none" stroke="${INK}" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round">${paths}</g>` +
-    `<circle cx="${CENTRE.x}" cy="${CENTRE.y}" r="${DOT}" fill="${INK}"/></g>`
+    `<g fill="none" stroke="${YELLOW}" stroke-width="${STROKE}" stroke-linecap="round" stroke-linejoin="round">${paths}</g>` +
+    `<circle cx="${CENTRE.x}" cy="${CENTRE.y}" r="${DOT}" fill="${YELLOW}"/></g>`
   );
 }
-
-/** The round Studenv badge, `size` across and centred at (cx, cy). */
-const badge = (cx, cy, size) =>
-  `<circle cx="${cx}" cy="${cy}" r="${size / 2}" fill="${YELLOW}"/>` + mark(cx, cy, size * 0.79);
 
 const svg = (width, height, body) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`;
 
 /** A square icon: `inset` is the clear border and `radius` the corner, as parts of the size. */
-function icon(size, { round, inset = 0, radius = 0, markHeight }) {
-  if (round) return svg(size, size, badge(size / 2, size / 2, size * 0.98));
+function icon(size, { inset = 0, radius = 0, markHeight }) {
   const side = size * (1 - 2 * inset);
-  const tile = `<rect x="${size * inset}" y="${size * inset}" width="${side}" height="${side}" rx="${side * radius}" fill="${YELLOW}"/>`;
+  const tile = `<rect x="${size * inset}" y="${size * inset}" width="${side}" height="${side}" rx="${side * radius}" fill="${BLACK}"/>`;
   return svg(size, size, tile + mark(size / 2, size / 2, side * markHeight));
 }
 
 // Full square, for places that cut their own shape (iPhone, Android).
-const SQUARE = { markHeight: 0.68 };
+const SQUARE = { markHeight: 0.66 };
 // Full square with the mark inside the safe circle of a "maskable" icon.
-const MASKABLE = { markHeight: 0.6 };
-// The badge itself, for places that show the image as it is (browser, Windows).
-const ROUNDED = { round: true };
+const MASKABLE = { markHeight: 0.58 };
+// Rounded, for places that show the image as it is (Windows, installed web app).
+const ROUNDED = { inset: 0.02, radius: 0.22, markHeight: 0.7 };
 // Apple's Mac grid: an 824 tile on a 1024 canvas.
-const MAC = { inset: 100 / 1024, radius: 0.225, markHeight: 0.7 };
+const MAC = { inset: 100 / 1024, radius: 0.225, markHeight: 0.68 };
 
 const splash = (width, height) =>
-  svg(width, height, `<rect width="${width}" height="${height}" fill="${INK}"/>` + badge(width / 2, height / 2, width * 0.34));
+  svg(width, height, `<rect width="${width}" height="${height}" fill="${BLACK}"/>` + mark(width / 2, height / 2, width * 0.3));
 
 // Portrait iPhone and iPad screens, as [width, height, pixel ratio] in points.
 const SPLASH_SCREENS = require("../../lib/pwa/splash-screens.json");
@@ -112,10 +106,6 @@ app.whenReady().then(async () => {
   await window.loadURL("data:text/html,<title>icons</title>");
   const png = (size, style) => render(window, icon(size, style), size, size);
 
-  // Browser tab.
-  write("public/branding/browser-favicon.png", await png(200, ROUNDED));
-  write("public/favicon.svg", svg(100, 100, badge(50, 50, 98)) + "\n");
-
   // Web app (installed from the browser).
   for (const size of [192, 512]) {
     write(`public/icons/app/icon-${size}.png`, await png(size, ROUNDED));
@@ -141,7 +131,7 @@ app.whenReady().then(async () => {
   write("desktop/assets/icon.png", await png(512, ROUNDED));
 
   // For the desktop app's own loading and offline pages.
-  write("desktop/assets/mark.svg", svg(282, 282, badge(141, 141, 278)));
+  write("desktop/assets/mark.svg", svg(282, 282, mark(141, 141, 262)));
 
   // Android launcher icons and splash.
   const densities = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
@@ -154,7 +144,7 @@ app.whenReady().then(async () => {
     const logo = 160 * factor;
     write(
       `android/app/src/main/res/drawable-${name}/splash.png`,
-      await render(window, svg(logo, logo, badge(logo / 2, logo / 2, logo * 0.9)), logo, logo),
+      await render(window, svg(logo, logo, mark(logo / 2, logo / 2, logo * 0.9)), logo, logo),
     );
   }
   // Google Play and download pages want a 512 square.

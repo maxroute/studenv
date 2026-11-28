@@ -21,7 +21,7 @@ const APP_FILES = [
   "main.js",
   "app-shell.js",
   "shell-rules.js",
-  "smoke-test.js",
+  "smoke-check.js",
   "timer-logic.js",
   "preload.js",
   "preload-mini.js",
@@ -99,7 +99,7 @@ function buildApp(out) {
   setText(plist, "CFBundleIdentifier", ID);
   setText(plist, "CFBundleIconFile", "studenv.icns");
   setText(plist, "CFBundleShortVersionString", version);
-  setText(plist, "CFBundleVersion", version);
+  setText(plist, "CFBundleVersion", version.split("-")[0]);
   setText(plist, "LSApplicationCategoryType", "public.app-category.education");
   setText(plist, "NSHumanReadableCopyright", "© 2026 Studenv");
   // What macOS shows when it asks the student for permission.

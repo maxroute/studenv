@@ -13,8 +13,9 @@ a new install.
 
 ## Install guide (for users)
 
-Users download from the **Download** section of the website
-(`/#download`), which links to the latest GitHub Release.
+Testers download from `/beta` on the website. Nothing links to it and search
+engines are asked to skip it, but anyone with the address can use it, and the
+GitHub Release is public.
 
 ### Android
 1. Download `Studenv-…-android-release.apk` on the phone and open it.
@@ -62,10 +63,12 @@ rules before relying on the `.apk`.
 
 ### Order of work for a release
 1. Run **Build apps** and check the files.
-2. Publish a GitHub Release with exactly these file names, which the website's
-   buttons use: `Studenv-android.apk`, `Studenv-windows-setup.exe`,
-   `Studenv-mac-apple-silicon.dmg`, `Studenv-mac-intel.dmg`. It must not be
-   marked as a pre-release, or `releases/latest` skips it.
+2. Publish a GitHub Release (for a beta: tag `v1.0.0-beta.1`, marked as a
+   pre-release) with exactly these file names. The `/beta` page's buttons point
+   at that tag, so change `RELEASE` in `app/beta/beta-downloads.tsx` for each
+   new release. Names:
+   `Studenv-android.apk`, `Studenv-windows-setup.exe`,
+   `Studenv-mac-apple-silicon.dmg`, `Studenv-mac-intel.dmg`.
 3. First release only: publish it before deploying the website, so the buttons
    never lead nowhere.
 
@@ -105,12 +108,11 @@ apps don't update themselves; users install the new file. `online.studenv.app` i
 the app's permanent identity: don't change it after release.
 
 ### Icons
-There is one logo: the black mark on Studenv yellow, as in the website's header
-(`public/branding/logo-variant1.png`). All icons, splash images and the browser
-favicon are drawn from a tracing of it by `desktop/scripts/make-icons.js`
-(`npm run icons` in `desktop/`). Platforms that cut their own icon shape get a
-yellow tile; elsewhere it is the round badge. The bare yellow mark
-(`logo-variant2.png`) is for dark backgrounds only; no page in use shows it.
+App icons and splash images are the yellow mark on black, like the browser
+favicon (`public/branding/browser-favicon.png`, an original file the script
+doesn't change). `desktop/scripts/make-icons.js` draws them (`npm run icons` in
+`desktop/`), from a tracing of the website's logo. The website's own header keeps
+its yellow circle.
 
 ## Test record (28 November 2026)
 
@@ -127,12 +129,6 @@ yellow tile; elsewhere it is the round badge. The bare yellow mark
   name and logo; opens full screen at the sign-in page; keyboard keeps the
   focused field visible; offline screen.
 - Production build, type check, lint (warnings only, no errors) and the test suites.
-
-The Mac, iPhone and offline checks above were made with the earlier black icon.
-After the change to the yellow logo, checked: all icons compared side by side
-with the website logo; the Mac app rebuilt and signed; it opens the live sign-in
-page; its offline screen at start-up shows the yellow badge. Not re-checked:
-the About box, Dock, and iPhone Home Screen with the new icon.
 
 Fixed after the change: opening the Mac app without a connection could leave a
 black window. The offline screen now waits for the failed load to stop

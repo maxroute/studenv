@@ -7,7 +7,7 @@ const path = require("node:path");
 const logic = require("./timer-logic");
 const studenv = require("./app-shell");
 const { MIN_SIZE } = require("./shell-rules");
-const { smokeTest } = require("./smoke-test");
+const { smokeTest } = require("./smoke-check");
 
 // The installed app opens the live site; `npm start` opens the copy on this computer.
 const APP_URL = logic.appUrl(
