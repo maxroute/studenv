@@ -8,6 +8,7 @@ import { SWRConfig } from "swr";
 import { useRouter } from "next/navigation";
 import { subscribeToAuthSync } from "@/lib/auth/auth-sync";
 import { retryDelay, shouldRetry } from "@/lib/client/load-state";
+import { MessageAlerts } from "@/components/study/message-alerts";
 
 function AuthCrossTabSync() {
   const router = useRouter();
@@ -43,6 +44,7 @@ export function Providers({ children, session }: PropsWithChildren<{ session?: S
         }}
       >
         {children}
+        <MessageAlerts />
         <Toaster
           position="bottom-right"
           toastOptions={{
