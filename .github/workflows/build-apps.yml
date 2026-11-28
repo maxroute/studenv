@@ -1,5 +1,7 @@
 # Builds the downloadable Studenv apps on GitHub's free machines, and checks that
-# each one starts. It publishes nothing: the files are attached to the run.
+# each one starts. For a branch it publishes nothing: the files are attached to
+# the run. Pushing a version tag (v1.0.0-beta.1) also publishes them as a GitHub
+# pre-release, once every job has passed.
 name: Build apps
 
 on:
@@ -7,6 +9,9 @@ on:
   push:
     branches:
       - "feat/native-apps"
+    tags:
+      - "v*-beta.*"
+    # Not applied to tags: a tag always builds.
     paths:
       - "desktop/**"
       - "android/**"
@@ -162,3 +167,36 @@ jobs:
         with:
           name: studenv-mac-${{ matrix.arch }}
           path: desktop/dist/*.dmg
+
+  publish:
+    name: Publish the beta
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, android-start, windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+      - name: Name the files as the download page expects
+        run: |
+          mkdir release
+          one() { # one <pattern> <new name>: exactly one file must match
+            mapfile -t found < <(find built -type f -name "$1")
+            if [ "${#found[@]}" -ne 1 ]; then echo "Expected one file for $1, found ${#found[@]}"; exit 1; fi
+            cp "${found[0]}" "release/$2"
+          }
+          # A test-signed Android app never matches, so it can't be published.
+          one '*-android-release.apk' Studenv-android.apk
+          one '*-windows-setup.exe' Studenv-windows-setup.exe
+          one '*-mac-arm64.dmg' Studenv-mac-apple-silicon.dmg
+          one '*-mac-x64.dmg' Studenv-mac-intel.dmg
+          (cd release && sha256sum Studenv-* > SHA256SUMS.txt)
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "Studenv ${GITHUB_REF_NAME#v}" \
+            --notes "Beta apps for Studenv testers. Expect some rough edges. Install steps: https://studenv-online.vercel.app/beta"
