@@ -9,6 +9,7 @@ import {
 import { groupPhotoFile, groupPhotoName, groupPhotoUrl } from "./group-photo";
 import {
   appendMessageOnce,
+  mergeMessages,
   isNearBottom,
   readClientMessageId,
   unsentMessages,
@@ -123,4 +124,20 @@ test("only safe types are previewed in the app; anything a browser could run is 
   assert.equal(previewKind("audio/mpeg"), "audio");
   assert.equal(previewKind("text/plain"), "text");
   for (const type of ["image/svg+xml", "text/html", "application/zip", ""]) assert.equal(previewKind(type), null, type);
+});
+
+test("a message in either copy of a chat stays on screen", () => {
+  const at = (id: string, minute: number, content = id) => ({ id, content, createdAt: `2026-11-29T10:0${minute}:00.000Z` });
+  // The open chat's copy is older: it lacks the newest message the list already has.
+  const list = [at("b", 2), at("c", 3)];
+  const open = [at("a", 1), at("b", 2)];
+  assert.deepEqual(mergeMessages(list, open).map((message) => message.id), ["a", "b", "c"]);
+  // And the other way round: a reply added to one copy doesn't remove the other's message.
+  assert.deepEqual(mergeMessages([at("a", 1), at("mine", 4)], [at("a", 1), at("theirs", 3)]).map((message) => message.id), ["a", "theirs", "mine"]);
+});
+
+test("merged messages appear once, with the newer copy winning", () => {
+  const one = { id: "a", createdAt: new Date(2026, 10, 29), content: "old" };
+  assert.deepEqual(mergeMessages([one], [{ ...one, content: "new" }]), [{ ...one, content: "new" }]);
+  assert.deepEqual(mergeMessages([], []), []);
 });

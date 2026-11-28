@@ -49,6 +49,9 @@ import {
   type PendingMessageState,
   dayLabel,
   sameDay,
+  mergeMessages,
+  MISSING_MESSAGE_RETRY_MS,
+  MISSING_MESSAGE_TRIES,
 } from "@/lib/study-groups/chat";
 import {
   GroupFileCard,
@@ -861,7 +864,14 @@ export default function StudyGroupsPage() {
     }
   }
 
-  const messages: StudyGroupMessageRecord[] = activeGroup?.messages ?? [];
+  // The group list and the open chat each keep a copy of the messages, loaded at
+  // different times. Showing only one of them could take a message off the screen.
+  const detailMessages = activeGroupDetails?.messages;
+  const listMessages = listGroup?.messages;
+  const messages: StudyGroupMessageRecord[] = useMemo(
+    () => mergeMessages(listMessages ?? [], detailMessages ?? []),
+    [listMessages, detailMessages],
+  );
   const activeGroupId = activeGroup?.id ?? null;
   const visiblePending = activeGroupId
     ? unsentMessages(
@@ -891,16 +901,24 @@ export default function StudyGroupsPage() {
   }, [chatOnScreen, selectedGroupId, openUnread, openLatestAt, markRead]);
 
   // The inbox saw a message the open chat doesn't have yet: fetch the chat again.
-  // Asked once per message, so a mismatch can't loop.
-  const fetchedForRef = useRef<string | null>(null);
+  // One request isn't enough: its answer is thrown away if the chat changes while
+  // it is on the way (sending a reply does that), and it can fail on a weak
+  // connection. So it is asked again, a limited number of times.
   const newestId = openEntry?.lastMessage?.id ?? null;
-  const missingNewest = Boolean(activeGroupDetails && newestId && !activeGroupDetails.messages.some((message) => message.id === newestId));
+  const missingNewest = Boolean(activeGroupDetails && newestId && !messages.some((message) => message.id === newestId));
   const newestHasFiles = (openEntry?.lastMessage?.attachmentCount ?? 0) > 0;
   useEffect(() => {
-    if (!missingNewest || !newestId || fetchedForRef.current === newestId) return;
-    fetchedForRef.current = newestId;
-    void mutateActiveGroup();
+    if (!missingNewest || !newestId) return;
+    let tries = 0;
+    const ask = () => {
+      tries += 1;
+      if (tries >= MISSING_MESSAGE_TRIES) window.clearInterval(timer);
+      void mutateActiveGroup();
+    };
+    const timer = window.setInterval(ask, MISSING_MESSAGE_RETRY_MS);
+    ask();
     if (newestHasFiles && selectedGroupId) void mutateSWR(`/api/study-groups/${selectedGroupId}/files`);
+    return () => window.clearInterval(timer);
   }, [missingNewest, newestId, newestHasFiles, selectedGroupId, mutateActiveGroup]);
 
   // A group the list doesn't have yet (a request was approved): load the list again.
@@ -1481,7 +1499,13 @@ export default function StudyGroupsPage() {
                       }
                     }}
                   />
-                  <button type="submit" className="send-btn">
+                  {/* Pressing Send must not take focus from the message box, or a
+                      phone closes the keyboard after every message. */}
+                  <button
+                    type="submit"
+                    className="send-btn"
+                    onMouseDown={(event) => event.preventDefault()}
+                  >
                     <Send /> Send
                   </button>
                   <input
