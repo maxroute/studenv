@@ -630,3 +630,30 @@ html{scroll-behavior:smooth;scroll-padding-top:76px}
 
 /* Standalone public pages retain the shared navigation and footer; only homepage content is hidden. */
 .approved-homepage.has-active-page > #top { display: none; }
+
+/* ── Download the apps ─────────────────────────────────────── */
+/* One column, whatever the other section headings do. */
+.approved-homepage .get-apps .section-head{display:block}
+.approved-homepage .get-apps .section-head h2{margin:10px 0 14px}
+.approved-homepage .get-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.approved-homepage .get-card{display:flex;flex-direction:column;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:24px;min-width:0}
+.approved-homepage .get-card h3{font:25px var(--serif);margin:0}
+.approved-homepage .get-card p{margin:0;font-size:13px;line-height:1.7;color:var(--muted)}
+.approved-homepage .get-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.approved-homepage .get-note{font-size:13px;color:var(--text)}
+.approved-homepage .get-steps summary{cursor:pointer;font-size:12px;color:var(--gold);padding:6px 0}
+.approved-homepage .get-steps ol{list-style:decimal;margin:6px 0 0;padding-left:18px;font-size:12px;line-height:1.9;color:#c3bdae}
+.approved-homepage .get-yours{display:none;align-self:flex-start;font:9px var(--mono);letter-spacing:1px;text-transform:uppercase;color:#17120a;background:var(--gold);border-radius:99px;padding:4px 9px}
+/* The visitor's own device comes first. */
+.approved-homepage .get-card.is-yours{order:-1;border-color:var(--gold)}
+.approved-homepage .get-card.is-yours .get-yours{display:inline-block}
+.approved-homepage .get-foot{margin:18px 0 0;font-size:12px;color:var(--muted)}
+@media(max-width:800px){
+  .approved-homepage .get-grid{grid-template-columns:1fr}
+  .approved-homepage .get-actions .btn{flex:1}
+}
+/* Inside an installed app there is nothing to download. */
+.approved-homepage.in-app .get-apps,.approved-homepage.in-app .get-link{display:none}
+@media(display-mode:standalone){
+  .approved-homepage .get-apps,.approved-homepage .get-link{display:none!important}
+}

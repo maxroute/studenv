@@ -13,7 +13,8 @@ a new install.
 
 ## Install guide (for users)
 
-Download links go here once a release is published. None is published yet.
+Users download from the **Download** section of the website
+(`/#download`), which links to the latest GitHub Release.
 
 ### Android
 1. Download `Studenv-…-android-release.apk` on the phone and open it.
@@ -60,10 +61,17 @@ rules before relying on the `.apk`.
 ## For the maintainer
 
 ### Order of work for a release
-1. Make the Android release key (once, below).
-2. Add `public/.well-known/assetlinks.json` with the key's fingerprint.
-3. Deploy the website changes. Until then the live site has no install files.
-4. Run **Build apps**, test the files, then attach them to a GitHub Release.
+1. Run **Build apps** and check the files.
+2. Publish a GitHub Release with exactly these file names, which the website's
+   buttons use: `Studenv-android.apk`, `Studenv-windows-setup.exe`,
+   `Studenv-mac-apple-silicon.dmg`, `Studenv-mac-intel.dmg`. It must not be
+   marked as a pre-release, or `releases/latest` skips it.
+3. First release only: publish it before deploying the website, so the buttons
+   never lead nowhere.
+
+The release key exists (made 28 November 2026), kept in `Studenv-keys` in the
+maintainer's home folder. `public/.well-known/assetlinks.json` holds its
+fingerprint.
 
 ### Android release key
 Android accepts an update only if it is signed with the same key as the installed
@@ -77,7 +85,7 @@ secrets: `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. Without them
 it makes a **test** `.apk` with a throwaway key.
 
 `assetlinks.json` ties the website to that key. Without it, or with a test
-`.apk`, Chrome shows an address bar:
+`.apk`, Chrome shows an address bar. Its form:
 
 ```json
 [{
@@ -137,6 +145,14 @@ deployed. Checked on a production build: it appears and clears in the Mac app,
 and a browser tab doesn't show it. Not checked: iPhone, Android, Windows, and
 the signed-in intro inside any app.
 
+Build apps run for commit `775c306` (all jobs passed):
+- Windows: installed silently, the installed program's product name, description
+  and company are Studenv, and it opened the live sign-in page.
+- Android: built with a throwaway test key, labelled Studenv, installed on an
+  Android 14 emulator and launched with no crash logged for the app. Its
+  screenshot has not been reviewed.
+- Mac: both Apple-chip and Intel disk images built.
+
 ### Seen
 - The iPhone launch screen was plain black in the simulator: the logo splash did
   not appear.
@@ -144,9 +160,8 @@ the signed-in intro inside any app.
   that field is under 16px. This is the website's behaviour, also in Safari.
 
 ### Not tested
-- **Android and Windows: nothing has run yet.** They have never been built; the
-  first workflow run is their first build.
-- **Intel Mac** build and launch.
+- **Android and Windows by hand.** Only the build machines have run them.
+- **Intel Mac** launch (it is built, but has not been opened).
 - **Anything signed in**, on every platform: signing in and staying signed in,
   real uploads and downloads, PDF viewing, Rangan Talk, study groups, the
   workspace canvas, the new delete-account dialog, the focus timer window.
