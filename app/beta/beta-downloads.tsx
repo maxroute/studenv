@@ -5,7 +5,7 @@ import { downloadPlatform, type DownloadPlatform } from "@/lib/downloads/platfor
 import styles from "./beta.module.css";
 
 // Change the tag here for each new release.
-const RELEASE = "https://github.com/maxroute/studenv/releases/download/v1.0.0-beta.1";
+const RELEASE = "https://github.com/maxroute/studenv/releases/download/v1.0.0-beta.2";
 
 type App = {
   platform: DownloadPlatform;
@@ -19,7 +19,7 @@ const APPS: App[] = [
   {
     platform: "android",
     name: "Android",
-    needs: "Needs an up-to-date Chrome. If you tried an earlier test app, uninstall it first.",
+    needs: "Needs an up-to-date Chrome. Beta 2 installs over Beta 1. Uninstall any older test app that showed an address bar first.",
     files: [{ label: "Download for Android", file: "Studenv-android.apk" }],
     steps: [
       "Open the downloaded file.",

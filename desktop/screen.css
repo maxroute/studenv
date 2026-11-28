@@ -22,6 +22,9 @@ a {
 .offline,
 body[data-state="offline"] .loading { display: none; }
 body[data-state="offline"] .offline { display: block; }
-body[data-state="loading"] img { animation: pulse 1.4s ease-in-out infinite; }
-@keyframes pulse { 50% { opacity: 0.45; } }
-@media (prefers-reduced-motion: reduce) { body[data-state="loading"] img { animation: none; } }
+/* While loading, the window stays plain black, like the first frame of the
+   website's opening intro, so one runs into the other. Only a slow load says
+   that something is happening. The logo is for the offline screen. */
+body[data-state="loading"] img { display: none; }
+body[data-state="loading"] .loading { opacity: 0; animation: appear 0.4s ease 6s forwards; }
+@keyframes appear { to { opacity: 1; } }
