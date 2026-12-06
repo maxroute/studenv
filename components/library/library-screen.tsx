@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import dynamic from "next/dynamic";
 import useSWR from "swr";
 import toast from "react-hot-toast";
 import { BookOpen, ChevronDown, ChevronRight, FileText, HardDrive, Image as ImageIcon, LayoutGrid, Link2, List, Music, PlaySquare, Plus, Search, Star } from "lucide-react";
@@ -11,6 +12,8 @@ import { FilterField, FilterPopover } from "@/components/ui/filter-popover";
 import { PageLoader } from "@/components/ui/page-loader";
 import { PageMenu } from "./page-menu";
 import { useOpenPages } from "./use-open-pages";
+import { itemPdfAssetId } from "@/lib/client/pdf-asset";
+import { usePlaybackStore } from "@/hooks/usePlaybackStore";
 import { useAppStore } from "@/hooks/useAppStore";
 import { useCollections } from "@/hooks/useCollections";
 import { useItems } from "@/hooks/useItems";
@@ -20,8 +23,16 @@ import { openItemPage } from "@/lib/client/open-item-page";
 import type { MovablePage } from "@/lib/client/page-move";
 import { buildItemUpdatePayload } from "@/lib/utils/item-patch";
 import { formatBytes } from "@/lib/utils/format-bytes";
+import { getYouTubePlaybackSource } from "@/lib/utils/youtube";
+import type { ViewableFile } from "@/components/study/group-file-viewer";
 import type { DashboardNav, ItemFilters, ItemRecord, ItemStatus } from "@/types";
 import styles from "./library-screen.module.css";
+
+const FileViewer = dynamic(() => import("@/components/study/group-file-viewer").then((mod) => mod.GroupFileViewer), { ssr: false });
+const PdfViewer = dynamic(() => import("@/components/pdf/study-pdf-viewer").then((mod) => mod.StudyPdfViewer), { ssr: false });
+
+/** What an upload is served as, for the viewer to pick how to show it. */
+const VIEWER_TYPES: Partial<Record<LibraryKind, string>> = { pdf: "application/pdf", video: "video/mp4", audio: "audio/mpeg", image: "image/png" };
 
 const TABS: Array<{ key: LibraryTab; label: string; nav: DashboardNav }> = [
   { key: "all", label: "All", nav: "all" },
@@ -74,6 +85,8 @@ export function LibraryScreen() {
   const storage = useSWR<{ usedBytes: number; limitBytes: number | null }>("/api/library/storage", dataFetcher);
   const { collections, createCollection } = useCollections();
   const [collectionOpen, setCollectionOpen] = useState(false);
+  const [viewing, setViewing] = useState<ViewableFile | null>(null);
+  const [readingPdf, setReadingPdf] = useState<{ assetId: string; title: string } | null>(null);
 
   const nav = filters.nav ?? "all";
   const collectionId = nav.startsWith("collection:") ? nav.slice("collection:".length) : null;
@@ -138,9 +151,52 @@ export function LibraryScreen() {
     }
   }
 
+  /** A saved PDF or video, opened on its own in a viewer; false when it can't be. */
+  async function openSavedFile(item: ItemRecord) {
+    if (item.type === "video") {
+      // The app's own video player: remembers where the student stopped.
+      usePlaybackStore.getState().openPlayer(item.id);
+      return true;
+    }
+    if (item.type !== "pdf") return false;
+    const assetId = await itemPdfAssetId(item.id);
+    if (!assetId) return false;
+    setReadingPdf({ assetId, title: item.title });
+    return true;
+  }
+
+  /** An upload or a saved video link: YouTube in the player, anything else in the file viewer. */
+  async function openUpload(assetId: string, title: string, viewerType: string) {
+    const fallback = `/api/assets/${encodeURIComponent(assetId)}/content`;
+    // PDFs open with the study tools: highlighter, pen, notes.
+    if (viewerType === "application/pdf") {
+      setReadingPdf({ assetId, title });
+      return;
+    }
+    if (!viewerType.startsWith("video/") && !viewerType.startsWith("audio/")) {
+      setViewing({ url: fallback, name: title, mimeType: viewerType });
+      return;
+    }
+    const response = await fetch(`/api/assets/${encodeURIComponent(assetId)}`).catch(() => null);
+    const json = await response?.json().catch(() => null);
+    const contentUrl = typeof json?.contentUrl === "string" ? json.contentUrl : fallback;
+    // YouTube plays in the app's own video player, like saved videos.
+    if (getYouTubePlaybackSource(contentUrl)) usePlaybackStore.getState().openUpload({ id: assetId, title, url: contentUrl });
+    else setViewing({ url: contentUrl, name: title, mimeType: typeof json?.mimeType === "string" && json.mimeType ? json.mimeType : viewerType });
+  }
+
+  async function openFromFiles(item: ItemRecord) {
+    if (!(await openSavedFile(item))) void openItemPage(item, router.push);
+  }
+
   function open(entry: LibraryEntry) {
     const item = entry.itemId ? items.find((candidate) => candidate.id === entry.itemId) : undefined;
-    if (item) void openItemPage(item, router.push);
+    const viewerType = VIEWER_TYPES[entry.kind];
+    // On Files, a file opens on its own in a viewer; an upload does so anywhere.
+    if (!item && entry.key.startsWith("asset:") && viewerType) {
+      void openUpload(entry.key.slice("asset:".length), entry.title, viewerType);
+    } else if (item && tab === "files") void openFromFiles(item);
+    else if (item) void openItemPage(item, router.push);
     else if (entry.href) router.push(entry.href);
     else toast("This file is not on a page or board yet.");
   }
@@ -377,6 +433,8 @@ export function LibraryScreen() {
           if (created) setNav(`collection:${created.id}`);
         }}
       />
+      {viewing ? <FileViewer file={viewing} onClose={() => setViewing(null)} /> : null}
+      {readingPdf ? <PdfViewer assetId={readingPdf.assetId} title={readingPdf.title} onClose={() => setReadingPdf(null)} /> : null}
     </div>
   );
 }

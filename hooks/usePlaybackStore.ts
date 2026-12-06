@@ -14,12 +14,21 @@ export type PlaybackProgress = {
   playlist?: YouTubePlaylistProgress;
 };
 
+/** A video upload (such as a saved YouTube link) that has no Shelf item. */
+export type PlaybackUpload = { id: string; title: string; url: string };
+
+/** The player's id for an upload: never a Shelf item's id. */
+export const uploadPlaybackId = (assetId: string) => `asset:${assetId}`;
+export const isUploadPlaybackId = (id: string) => id.startsWith("asset:");
+
 type PlaybackState = {
   activeItemId: string | null;
+  upload: PlaybackUpload | null;
   isExpanded: boolean;
   isPlaying: boolean;
   progressByItemId: Record<string, PlaybackProgress>;
   openPlayer: (itemId: string) => void;
+  openUpload: (upload: PlaybackUpload) => void;
   expandPlayer: () => void;
   minimizePlayer: () => void;
   closePlayer: () => void;
@@ -39,14 +48,23 @@ export const usePlaybackStore = create<PlaybackState>()(
   persist(
     (set) => ({
       activeItemId: null,
+      upload: null,
       isExpanded: true,
       isPlaying: false,
       progressByItemId: {},
       openPlayer: (itemId) =>
         set((state) => ({
           activeItemId: itemId,
+          upload: null,
           isExpanded: true,
           isPlaying: state.activeItemId === itemId ? state.isPlaying : true,
+        })),
+      openUpload: (upload) =>
+        set((state) => ({
+          activeItemId: uploadPlaybackId(upload.id),
+          upload,
+          isExpanded: true,
+          isPlaying: state.activeItemId === uploadPlaybackId(upload.id) ? state.isPlaying : true,
         })),
       expandPlayer: () =>
         set((state) => (state.activeItemId ? { isExpanded: true } : state)),
@@ -55,6 +73,7 @@ export const usePlaybackStore = create<PlaybackState>()(
       closePlayer: () =>
         set({
           activeItemId: null,
+          upload: null,
           isExpanded: true,
           isPlaying: false,
         }),

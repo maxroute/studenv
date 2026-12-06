@@ -6987,8 +6987,9 @@ body.shelf-scroll-locked {
 
 .library-chips {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .library-chip {
@@ -7006,6 +7007,55 @@ body.shelf-scroll-locked {
 .library-chip:hover {
   border-color: var(--amber-dim);
   color: var(--amber);
+}
+
+.library-chips > .library-chip {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.library-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-more {
+  position: relative;
+  flex: none;
+}
+
+.library-more > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.library-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.library-more-list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 180px;
+  max-width: 280px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--border2);
+  border-radius: 12px;
+  background: var(--surface2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.library-more-list .library-chip {
+  max-width: 100%;
 }
 
 .library-filters {
@@ -7034,7 +7084,6 @@ body.shelf-scroll-locked {
 .library-table {
   border: 1px solid var(--border);
   border-radius: 12px;
-  overflow: hidden;
 }
 
 .library-table-head,
@@ -7218,3 +7267,15 @@ body.shelf-scroll-locked {
     --ui-edge: clamp(8px, 2.2vw, 14px);
   }
 }
+
+/* Zen mode: the timer size the student picked (app/(dashboard)/dashboard/focus/page.tsx). */
+.focus-timer-ring.zen-size-s { width: min(200px, 64vw) !important; height: min(200px, 64vw) !important; }
+.focus-timer-ring.zen-size-m { width: min(300px, 74vw, 46vh) !important; height: min(300px, 74vw, 46vh) !important; }
+.focus-timer-ring.zen-size-l { width: min(400px, 82vw, 54vh) !important; height: min(400px, 82vw, 54vh) !important; }
+.focus-timer-ring.zen-size-xl { width: min(560px, 90vw, 62vh) !important; height: min(560px, 90vw, 62vh) !important; }
+.focus-timer-ring.zen-size-xxl { width: min(760px, 94vw, 74vh) !important; height: min(760px, 94vw, 74vh) !important; }
+.focus-timer-ring.zen-size-s .focus-timer-time { font-size: min(46px, 14vw) !important; }
+.focus-timer-ring.zen-size-m .focus-timer-time { font-size: min(70px, 17vw, 10vh) !important; }
+.focus-timer-ring.zen-size-l .focus-timer-time { font-size: min(96px, 20vw, 12vh) !important; }
+.focus-timer-ring.zen-size-xl .focus-timer-time { font-size: min(136px, 23vw, 14vh) !important; }
+.focus-timer-ring.zen-size-xxl .focus-timer-time { font-size: min(190px, 25vw, 17vh) !important; }

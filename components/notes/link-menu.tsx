@@ -4,10 +4,18 @@ import type { Editor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { useEditorState } from "@tiptap/react";
 import { PluginKey } from "@tiptap/pm/state";
-import { Copy, ExternalLink, Pencil, Unlink } from "lucide-react";
+import { Copy, ExternalLink, Pencil, Play, Unlink } from "lucide-react";
 import toast from "react-hot-toast";
 import { linkTarget, type LinkTarget } from "@/lib/notes/link-target";
+import { usePlaybackStore } from "@/hooks/usePlaybackStore";
+import { getYouTubePlaybackSource } from "@/lib/utils/youtube";
 import { editLink } from "./editor-actions";
+
+/** A YouTube link's video id, or null for any other link. */
+function youtubeVideo(target: LinkTarget | null) {
+  if (target?.kind !== "web") return null;
+  return getYouTubePlaybackSource(target.url)?.videoId ?? null;
+}
 
 const linkMenuKey = new PluginKey("noteLinkMenu");
 
@@ -28,6 +36,7 @@ export function LinkMenu({ editor, navigate }: { editor: Editor; navigate: (url:
     selector: ({ editor: current }) => (current.isActive("link") ? linkTarget(current.getAttributes("link")) : null),
     equalityFn: (a, b) => a?.url === b?.url,
   });
+  const video = youtubeVideo(target);
 
   return (
     <BubbleMenu
@@ -42,6 +51,17 @@ export function LinkMenu({ editor, navigate }: { editor: Editor; navigate: (url:
           <button type="button" className="note-link-open" onPointerDown={(event) => event.preventDefault()} onClick={() => openLink(target, navigate)}>
             <ExternalLink size={14} aria-hidden="true" />
             <span>Open {target.label}</span>
+          </button>
+        ) : null}
+        {video && target ? (
+          <button
+            type="button"
+            className="note-link-open"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => usePlaybackStore.getState().openUpload({ id: `youtube-${video}`, title: "YouTube video", url: target.url })}
+          >
+            <Play size={14} aria-hidden="true" />
+            <span>Play here</span>
           </button>
         ) : null}
         {target?.kind === "web" ? (

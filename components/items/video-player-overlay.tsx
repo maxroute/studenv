@@ -22,7 +22,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import toast from "react-hot-toast";
 import { useItems } from "@/hooks/useItems";
-import { usePlaybackStore, type PlaybackProgress } from "@/hooks/usePlaybackStore";
+import { isUploadPlaybackId, usePlaybackStore, type PlaybackProgress, type PlaybackUpload } from "@/hooks/usePlaybackStore";
 import {
   getYouTubePlaylistProgressReport,
   type YouTubePlaylistProgress,
@@ -320,6 +320,11 @@ function loadYouTubeApi() {
   return youtubeApiPromise;
 }
 
+/** An upload shown as a Shelf item, so the player can play it; it is never saved as one. */
+function uploadAsItem(upload: PlaybackUpload, id: string): ItemRecord {
+  return { id, userId: "", type: "video", title: upload.title, url: upload.url, excerpt: null, notes: null, status: "reading", starred: false, sourceHost: null, createdAt: "", updatedAt: "", tags: [] };
+}
+
 export function VideoPlayerOverlay() {
   const mountRef = useRef<HTMLDivElement>(null);
   const stageFrameRef = useRef<HTMLDivElement>(null);
@@ -346,6 +351,7 @@ export function VideoPlayerOverlay() {
   } | null>(null);
 
   const activeItemId = usePlaybackStore((state) => state.activeItemId);
+  const upload = usePlaybackStore((state) => state.upload);
   const isExpanded = usePlaybackStore((state) => state.isExpanded);
   const isPlaying = usePlaybackStore((state) => state.isPlaying);
   const progressByItemId = usePlaybackStore((state) => state.progressByItemId);
@@ -373,8 +379,10 @@ export function VideoPlayerOverlay() {
   const [areVideoControlsVisible, setAreVideoControlsVisible] = useState(true);
 
   const item = useMemo(
-    () => items.find((entry) => entry.id === activeItemId) ?? null,
-    [activeItemId, items],
+    () =>
+      items.find((entry) => entry.id === activeItemId) ??
+      (upload && activeItemId && isUploadPlaybackId(activeItemId) ? uploadAsItem(upload, activeItemId) : null),
+    [activeItemId, items, upload],
   );
   const playbackSource = useMemo(() => getYouTubePlaybackSource(item?.url), [item?.url]);
   const videoId = playbackSource?.videoId ?? null;
@@ -780,7 +788,7 @@ export function VideoPlayerOverlay() {
                   setHasCompleted(true);
                   setCurrentTime(nextDuration || nextTime);
 
-                  if (currentItem.status === "done") {
+                  if (currentItem.status === "done" || isUploadPlaybackId(currentItem.id)) {
                     toast.success("Playlist completed.");
                     return;
                   }
@@ -815,7 +823,7 @@ export function VideoPlayerOverlay() {
 
                 playbackApiRef.current?.clearProgress(currentItem.id);
 
-                if (currentItem.status === "done") {
+                if (currentItem.status === "done" || isUploadPlaybackId(currentItem.id)) {
                   toast.success("Video completed.");
                   return;
                 }
