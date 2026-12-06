@@ -29,6 +29,7 @@ import type { DashboardNav, ItemFilters, ItemRecord, ItemStatus } from "@/types"
 import styles from "./library-screen.module.css";
 
 const FileViewer = dynamic(() => import("@/components/study/group-file-viewer").then((mod) => mod.GroupFileViewer), { ssr: false });
+const PdfViewer = dynamic(() => import("@/components/pdf/study-pdf-viewer").then((mod) => mod.StudyPdfViewer), { ssr: false });
 
 /** What an upload is served as, for the viewer to pick how to show it. */
 const VIEWER_TYPES: Partial<Record<LibraryKind, string>> = { pdf: "application/pdf", video: "video/mp4", audio: "audio/mpeg", image: "image/png" };
@@ -85,6 +86,7 @@ export function LibraryScreen() {
   const { collections, createCollection } = useCollections();
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [viewing, setViewing] = useState<ViewableFile | null>(null);
+  const [readingPdf, setReadingPdf] = useState<{ assetId: string; title: string } | null>(null);
 
   const nav = filters.nav ?? "all";
   const collectionId = nav.startsWith("collection:") ? nav.slice("collection:".length) : null;
@@ -159,13 +161,18 @@ export function LibraryScreen() {
     if (item.type !== "pdf") return false;
     const assetId = await itemPdfAssetId(item.id);
     if (!assetId) return false;
-    setViewing({ url: `/api/assets/${encodeURIComponent(assetId)}/content`, name: item.title, mimeType: "application/pdf" });
+    setReadingPdf({ assetId, title: item.title });
     return true;
   }
 
   /** An upload or a saved video link: YouTube in the player, anything else in the file viewer. */
   async function openUpload(assetId: string, title: string, viewerType: string) {
     const fallback = `/api/assets/${encodeURIComponent(assetId)}/content`;
+    // PDFs open with the study tools: highlighter, pen, notes.
+    if (viewerType === "application/pdf") {
+      setReadingPdf({ assetId, title });
+      return;
+    }
     if (!viewerType.startsWith("video/") && !viewerType.startsWith("audio/")) {
       setViewing({ url: fallback, name: title, mimeType: viewerType });
       return;
@@ -427,6 +434,7 @@ export function LibraryScreen() {
         }}
       />
       {viewing ? <FileViewer file={viewing} onClose={() => setViewing(null)} /> : null}
+      {readingPdf ? <PdfViewer assetId={readingPdf.assetId} title={readingPdf.title} onClose={() => setReadingPdf(null)} /> : null}
     </div>
   );
 }

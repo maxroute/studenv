@@ -1,14 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import useSWR from "swr";
 import { formatBytes } from "@/lib/utils/format-bytes";
 import { useAppStore } from "@/hooks/useAppStore";
 import { useCollections } from "@/hooks/useCollections";
 import { useItems } from "@/hooks/useItems";
 import { openItemPage } from "@/lib/client/open-item-page";
+import { itemPdfAssetId } from "@/lib/client/pdf-asset";
 import type { ItemRecord } from "@/types";
 
 export type LibrarySection = "boards" | "files" | "tags" | "collections" | "storage";
@@ -22,6 +24,8 @@ type LibraryFile = {
   createdAt: string;
   usedIn: Array<{ type: "page" | "board"; id: string; title: string }>;
 };
+const PdfViewer = dynamic(() => import("@/components/pdf/study-pdf-viewer").then((mod) => mod.StudyPdfViewer), { ssr: false });
+
 type Board = { id: string; title: string; updatedAt: string; pages: Array<{ id: string; title: string }> };
 type Storage = { usedBytes: number; limitBytes: number | null; largest: Array<{ ref: string; title: string; kind: string; sizeBytes: number }> };
 
@@ -84,6 +88,19 @@ function ItemRow({ item }: { item: ItemRecord }) {
 /** The full list behind a sidebar heading: boards, files, tags, collections or storage. */
 export function LibraryPage({ section }: { section: LibrarySection }) {
   const kind = useSearchParams().get("kind");
+  const [readingPdf, setReadingPdf] = useState<{ assetId: string; title: string } | null>(null);
+
+  /** A PDF opens on its own with the study tools; anything else opens where it lives. */
+  async function openFile(file: LibraryFile) {
+    if (file.kind === "pdf") {
+      const assetId = file.ref.startsWith("asset:") ? file.ref.slice(6) : await itemPdfAssetId(file.ref.slice(5));
+      if (assetId) {
+        setReadingPdf({ assetId, title: file.title });
+        return;
+      }
+    }
+    if (file.ref.startsWith("item:")) void openItemPage({ id: file.ref.slice(5) }, router.push);
+  }
   const router = useRouter();
   const { items } = useItems({});
   const { collections } = useCollections();
@@ -157,8 +174,8 @@ export function LibraryPage({ section }: { section: LibrarySection }) {
                   <div key={file.ref} className="library-table-row" role="row">
                     <span className="library-file" role="cell">
                       <span className="library-kind">{KIND_LABEL[file.kind]}</span>
-                      {file.ref.startsWith("item:") ? (
-                        <button type="button" className="library-title library-title-button" onClick={() => void openItemPage({ id: file.ref.slice(5) }, router.push)}>
+                      {file.ref.startsWith("item:") || file.kind === "pdf" ? (
+                        <button type="button" className="library-title library-title-button" onClick={() => void openFile(file)}>
                           {file.title}
                         </button>
                       ) : (
@@ -256,6 +273,7 @@ export function LibraryPage({ section }: { section: LibrarySection }) {
           </>
         )
       ) : null}
+      {readingPdf ? <PdfViewer assetId={readingPdf.assetId} title={readingPdf.title} onClose={() => setReadingPdf(null)} /> : null}
     </div>
   );
 }

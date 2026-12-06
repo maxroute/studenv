@@ -64,6 +64,7 @@ model User {
   tags                Tag[]
   auditLogs           AuditLog[]
   mediaAssets         MediaAsset[]
+  pdfMarks            PdfMarks[]
   workspaces          Workspace[]
   quizAttempts        QuizAttempt[]
   focusSessions       FocusSession[]
@@ -261,8 +262,25 @@ model MediaAsset {
   workspaces        Workspace[]      @relation("WorkspaceCover")
   exportJobs        ExportJob[]
   aiAnalysis        AiAnalysis?
+  pdfMarks          PdfMarks[]
 
   @@index([ownerId])
+}
+
+/// A student's own marks (highlights, pen, underlines, notes) on one page of a PDF.
+model PdfMarks {
+  ownerId   String
+  assetId   String
+  page      Int
+  marksJson String     @db.Text
+  version   Int        @default(1)
+  updatedAt DateTime   @updatedAt
+
+  user      User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  asset     MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@id([ownerId, assetId, page])
+  @@index([assetId])
 }
 
 model AssetRevision {
