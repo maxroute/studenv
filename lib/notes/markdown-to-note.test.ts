@@ -128,6 +128,14 @@ test("to-do items, highlights and strikethrough become real checklist items and 
   assert.deepEqual(blocks[1].content?.map((node) => [node.text, node.marks?.[0]?.type ?? null]), [["Key: ", null], ["LIFO", "highlight"], [" not ", null], ["FIFO", "strike"]]);
 });
 
+test("a to-do right after bullets becomes a to-do, not a bullet with brackets", () => {
+  const { blocks } = convert("- Nucleus\n- Ribosome\n- [ ] Revise membrane\n- [x] Read notes\n- Cytoplasm");
+  assert.deepEqual(blocks.map((block) => block.type), ["bulletList", "taskList", "bulletList"]);
+  assert.deepEqual(blocks[0].content?.map(textOf), ["Nucleus", "Ribosome"]);
+  assert.deepEqual(blocks[1].content?.map((item) => [textOf(item), item.attrs?.checked]), [["Revise membrane", false], ["Read notes", true]]);
+  assert.deepEqual(blocks[2].content?.map(textOf), ["Cytoplasm"]);
+});
+
 test("equations, coloured words, callout styles and Shelf cards become real blocks", () => {
   let n = 0;
   const { blocks } = markdownToNote(

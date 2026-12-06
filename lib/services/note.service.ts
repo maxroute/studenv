@@ -1,6 +1,6 @@
 import type { Plan, Prisma } from "@prisma/client";
 import { siteConfig } from "@/config/site";
-import type { CreateNoteInput, MoveNoteInput, NoteDetail, SaveNoteInput } from "@/lib/models/note.model";
+import type { CreateNoteInput, ImportNotePagesInput, MoveNoteInput, NoteDetail, SaveNoteInput } from "@/lib/models/note.model";
 import { textToNoteDoc } from "@/lib/notes/legacy-text";
 import { generateBlockId } from "@/lib/notes/block-ids";
 import { createEmptyNoteDoc } from "@/lib/notes/note-format";
@@ -9,6 +9,8 @@ import { revisionsToPrune, shouldCheckpoint } from "@/lib/notes/revision-policy"
 import { sortKeyBetween } from "@/lib/notes/sort-key";
 import { auditLog } from "@/lib/repositories/base.repository";
 import * as noteRepository from "@/lib/repositories/note.repository";
+import * as collectionRepository from "@/lib/repositories/collection.repository";
+import { sanitizeText } from "@/lib/security/sanitize";
 import { replaceNoteLinks } from "@/lib/services/link-index.service";
 import type { Db } from "@/lib/repositories/note.repository";
 
@@ -77,6 +79,13 @@ export async function createNote(
   input: CreateNoteInput,
   context?: RequestContext,
 ): Promise<NoteDetail> {
+  const note = await createNoteRecord(userId, plan, input);
+  await auditLog({ userId, action: "CREATE_NOTE", resource: "note", resourceId: note.id, ipAddress: context?.ip, userAgent: context?.userAgent });
+  return toDetail(note);
+}
+
+/** Creates one note in its own transaction; `id` is given only by imports. */
+async function createNoteRecord(userId: string, plan: Plan, input: CreateNoteInput, id?: string) {
   const parentId = input.parentId ?? null;
   let prepared: PreparedNoteDoc;
   try {
@@ -99,6 +108,7 @@ export async function createNote(
     const last = await noteRepository.lastSiblingKey(userId, parentId, tx);
     const created = await noteRepository.create(
       {
+        ...(id ? { id } : {}),
         ownerId: userId,
         itemId,
         parentId,
@@ -113,9 +123,79 @@ export async function createNote(
     await runWriteHooks(userId, created.id, prepared, tx);
     return created;
   });
+  return note;
+}
 
-  await auditLog({ userId, action: "CREATE_NOTE", resource: "note", resourceId: note.id, ipAddress: context?.ip, userAgent: context?.userAgent });
-  return toDetail(note);
+/** Room for imported pages: how many Shelf items the account has and may have (null: no limit). */
+export async function importRoom(userId: string, plan: Plan) {
+  const itemsUsed = await noteRepository.countItems(userId);
+  return { itemsUsed, itemLimit: plan === "free" ? siteConfig.freeTierItemLimit : null };
+}
+
+/**
+ * One batch of an import (Obsidian). Pages are created in order, each in its
+ * own transaction, with the ids the import planned (so links between them
+ * already point the right way); then their Shelf items are put in the batch's
+ * collections, which are created on first use. Pages that already exist for
+ * this user are skipped (their collections are still filled in), so a batch
+ * sent again after a dropped connection makes no copies. On the free plan the
+ * batch stops when the Shelf is full and says so.
+ */
+export async function importNotePages(
+  userId: string,
+  plan: Plan,
+  input: ImportNotePagesInput,
+  context?: RequestContext,
+): Promise<{ created: number; skipped: number; notImported: number; limitReached: boolean }> {
+  const { pages } = input;
+  const owners = await noteRepository.findOwnersByIds(pages.map((page) => page.id));
+  if (owners.some((owner) => owner.ownerId !== userId)) throw httpError("These pages can't be imported. Start the import again.", 409);
+
+  const wanted = [...new Set(pages.flatMap((page) => page.collectionIds))];
+  const collectionOwners = await collectionRepository.findOwnersByIds(wanted);
+  if (collectionOwners.some((owner) => owner.userId !== userId)) throw httpError("These pages can't be imported. Start the import again.", 409);
+  const existingCollections = new Set(collectionOwners.map((owner) => owner.id));
+  const defined = new Map(input.collections.map((collection) => [collection.id, collection]));
+  if (wanted.some((id) => !existingCollections.has(id) && !defined.has(id))) throw httpError("A collection for these pages is missing.", 400);
+
+  const existing = new Set(owners.map((owner) => owner.id));
+  let room = plan === "free" ? siteConfig.freeTierItemLimit - (await noteRepository.countItems(userId)) : Number.POSITIVE_INFINITY;
+  const done: typeof pages = [];
+  let created = 0;
+  let limitReached = false;
+  for (const page of pages) {
+    if (!existing.has(page.id)) {
+      // A top-level page takes a Shelf item; stop before the free plan refuses it.
+      if (page.parentId === null && room <= 0) {
+        limitReached = true;
+        break;
+      }
+      await createNoteRecord(userId, plan, { title: page.title, parentId: page.parentId, doc: page.doc }, page.id);
+      created += 1;
+      if (page.parentId === null) room -= 1;
+    }
+    done.push(page);
+  }
+
+  const items = new Map(
+    (await noteRepository.findItemIds(userId, done.map((page) => page.id))).map((note) => [note.id, note.itemId]),
+  );
+  const links = done.flatMap((page) => {
+    const itemId = items.get(page.id);
+    return itemId ? page.collectionIds.map((collectionId) => ({ collectionId, itemId })) : [];
+  });
+  if (links.length > 0) {
+    const used = new Set(links.map((link) => link.collectionId));
+    const toCreate = [...defined.values()]
+      .filter((collection) => used.has(collection.id) && !existingCollections.has(collection.id))
+      .map((collection) => ({ id: collection.id, title: (sanitizeText(collection.title) ?? "").slice(0, 160) || "Imported notes" }));
+    await collectionRepository.addImportedItems(userId, toCreate, links);
+  }
+
+  if (created > 0) {
+    await auditLog({ userId, action: "IMPORT_NOTES", resource: "note", resourceId: pages[0]?.id ?? null, ipAddress: context?.ip, userAgent: context?.userAgent });
+  }
+  return { created, skipped: done.length - created, notImported: pages.length - done.length, limitReached };
 }
 
 /** Checkpoint when due, then apply the retention policy to this note's revisions. */

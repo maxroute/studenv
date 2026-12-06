@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/config/site";
 import { apiFetcher } from "@/lib/client/fetcher";
 import { CalendarFeedSection } from "@/components/settings/calendar-feed-section";
+import { ObsidianImportSection } from "@/components/settings/obsidian-import-section";
 import { askText } from "@/components/notes/note-dialogs";
 import "@/components/notes/note-dialogs.css";
 
@@ -464,17 +465,20 @@ function ShortcutsSection() {
 
 function DataSection() {
   return (
-    <section className="panel settings-panel">
-      <div className="panel-head">
-        <h2>Data & Import</h2>
-        <p>Bring in what you already have and keep export options ready.</p>
-      </div>
-      <div className="panel-actions settings-action-row">
-        <Button variant="ghost">Import Pocket</Button>
-        <Button variant="ghost">Import Instapaper</Button>
-        <Button>Export JSON</Button>
-      </div>
-    </section>
+    <>
+      <section className="panel settings-panel">
+        <div className="panel-head">
+          <h2>Data & Import</h2>
+          <p>Bring in what you already have and keep export options ready.</p>
+        </div>
+        <div className="panel-actions settings-action-row">
+          <Button variant="ghost">Import Pocket</Button>
+          <Button variant="ghost">Import Instapaper</Button>
+          <Button>Export JSON</Button>
+        </div>
+      </section>
+      <ObsidianImportSection />
+    </>
   );
 }
 
