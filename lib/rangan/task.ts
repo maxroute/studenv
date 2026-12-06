@@ -30,6 +30,10 @@ export type RanganTaskDraft = {
   /** Estimated minutes, or null. */
   minutes: number | null;
   notes: string | null;
+  /** A task already in the planner that this repeats (the same task within a week). Set by Rangan, not the model. */
+  already?: { id: string; day: string | null; time: string | null };
+  /** The planner task this draft changes, for tasks already added. Set by Rangan, not the model. */
+  updates?: string;
 };
 
 /** Most tasks drafted from one message. */
@@ -203,4 +207,17 @@ export function taskPayload(task: RanganTaskDraft) {
 export function clockOrUtc(clock: RanganClock | undefined, now: Date): RanganClock {
   if (clock && validDay(clock.today) && TIME.test(clock.time)) return clock;
   return { today: now.toISOString().slice(0, 10), time: now.toISOString().slice(11, 16), timeZone: "UTC" };
+}
+
+const RESCHEDULE = /\b(move|push|shift|reschedule|postpone|delay|bring|change|set|make)\b/i;
+const POINTS_BACK = /\b(it|them|these|those|that|all|both|each|every one|the (first|second|third|last|other|next|running|study)( one| two| three| task| tasks)?)\b/i;
+const WHEN = /\b(\d{1,2}(:\d{2})?\s*(am|pm)|\d{1,2}:\d{2}|noon|midnight|morning|evening|night|tonight|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|next week|earlier|later)\b/i;
+
+/**
+ * True for "move them to 7 am" or "push the last one to Saturday": a new day
+ * or time for tasks just drafted. Only used when Rangan has just made tasks,
+ * as a backstop for the reading step.
+ */
+export function looksLikeTaskChange(message: string): boolean {
+  return message.length <= 200 && RESCHEDULE.test(message) && POINTS_BACK.test(message) && WHEN.test(message);
 }

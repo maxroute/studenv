@@ -82,14 +82,48 @@ export async function requestStudyPlan(body: PlanRequestBody) {
   return { ok: false as const, status: result.status, message, needSources };
 }
 
-/** Adds tasks Rangan drafted to the planner, all or none. */
+/** The id of each task the planner returned, in order; empty strings where one is missing. */
+function createdIds(data: unknown): string[] {
+  if (!Array.isArray(data)) return [];
+  return data.map((task) => (typeof task === "object" && task !== null && "id" in task && typeof task.id === "string" ? task.id : ""));
+}
+
+/**
+ * Puts tasks Rangan drafted in the planner: new ones are added (all or none),
+ * and drafts that change a task already there update that task. Drafts the
+ * planner already has (`already`) are left out. Returns the tasks saved and
+ * their planner ids, in the same order.
+ */
 export async function saveDraftTasks(tasks: readonly RanganTaskDraft[]) {
-  const result = await call<unknown[]>("/api/planner/tasks/batch", { tasks: tasks.map(taskPayload) });
-  if (!result.ok) {
-    return { ok: false as const, message: result.status === 0 ? result.error ?? "You seem to be offline." : result.error ?? "The tasks could not be added. Please try again." };
+  const offline = "You seem to be offline. Check your connection and try again.";
+  const fresh = tasks.filter((task) => !task.updates && !task.already);
+  const changes = tasks.filter((task): task is RanganTaskDraft & { updates: string } => Boolean(task.updates));
+  let freshIds: string[] = [];
+  if (fresh.length) {
+    const result = await call<unknown[]>("/api/planner/tasks/batch", { tasks: fresh.map(taskPayload) });
+    if (!result.ok) {
+      return { ok: false as const, message: result.status === 0 ? result.error ?? offline : result.error ?? "The tasks could not be added. Please try again." };
+    }
+    freshIds = createdIds(result.data);
+  }
+  for (const task of changes) {
+    try {
+      const response = await fetch(`/api/planner/tasks/${encodeURIComponent(task.updates)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        // Only what a change is about: the task keeps its own priority, category and notes.
+        body: JSON.stringify({ title: task.title.slice(0, 500), dueDate: `${task.day}T00:00:00.000Z`, dueTime: task.time, today: `${localDay()}T00:00:00.000Z` }),
+      });
+      if (!response.ok) {
+        void mutate(TASKS_KEY);
+        return { ok: false as const, message: `"${task.title}" couldn't be changed in your planner. It may have been deleted there.` };
+      }
+    } catch {
+      return { ok: false as const, message: offline };
+    }
   }
   void mutate(TASKS_KEY);
-  return { ok: true as const };
+  return { ok: true as const, saved: [...fresh, ...changes], ids: [...freshIds, ...changes.map((task) => task.updates)] };
 }
 
 /** Adds the sessions to the planner as ordinary tasks, all or none. */

@@ -11,6 +11,7 @@ import { describeBoardChange } from "@/lib/workspace/board-edit";
 import { describeBoardOp } from "@/lib/workspace/board-ops";
 import { mapElementCount } from "@/lib/workspace/mind-map";
 import { applyBoardEdit, applyBoardTools, createMapBoard } from "./board-actions";
+import { RanganExistingNote } from "@/components/rangan/rangan-existing";
 
 /** The map's branches and sub-nodes, as a preview. */
 export function MapOutline({ map }: { map: RanganMap }) {
@@ -175,6 +176,9 @@ export function RanganMapCard({ turn, onNavigate }: { turn: Extract<RanganTurn, 
       <p className="rangan-plan-meta">
         A new board with a mind map of about {mapElementCount(map.draft, new Map(), { images: (map.images ?? []).length, reading: (map.reading ?? []).length, video: Boolean(map.video) })} elements. Nothing is saved until you create it.
       </p>
+      {!turn.boardId && turn.existing?.length ? (
+        <RanganExistingNote items={turn.existing.map((item) => ({ type: "board" as const, ...item }))} subject={map.draft.title} onNavigate={onNavigate} />
+      ) : null}
       <MapOutline map={map} />
       {map.sources.length ? <p className="rangan-plan-meta">Cards for {map.sources.map((source) => source.title).join(" · ")}</p> : null}
       <div className="rangan-plan-actions">

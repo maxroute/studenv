@@ -5,7 +5,10 @@ import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import ReactMarkdown from "react-markdown";
-import { BookOpen, FileText, Globe, History, Layers, LayoutDashboard, ListChecks, ListTree, Loader2, NotebookText, PlayCircle, RotateCcw, Send, SquarePen, X } from "lucide-react";
+import toast from "react-hot-toast";
+import { BookOpen, Cpu, FileText, Globe, History, Layers, LayoutDashboard, ListChecks, ListTree, Loader2, NotebookText, PlayCircle, RotateCcw, Send, SquarePen, X } from "lucide-react";
+import { matchingCommands, parseCommand } from "@/lib/rangan/commands";
+import { isRanganModelChoice, RANGAN_MODEL_CHOICES, readModelChoice, saveModelChoice, type RanganModelChoice } from "@/lib/rangan/models";
 import { useNotePanelStore } from "@/hooks/use-note-panel-store";
 import { useRanganStore, type RanganCitationView, type RanganTurn } from "@/hooks/use-rangan-store";
 import { CITATION_HREF_PREFIX, linkCitations, type OpenTarget } from "@/lib/rangan/citations";
@@ -33,9 +36,9 @@ const NotePdfViewer = dynamic(() => import("@/components/notes/note-pdf-viewer")
 
 const EXAMPLES = [
   "What did I write about this topic?",
-  "Connect my notes on two subjects",
-  "Summarize what I know so far",
-  "Plan my revision for the next two weeks",
+  "Explain recursion with an example",
+  "/note photosynthesis for class 10",
+  "/plan my revision for the next two weeks",
 ];
 
 const SOURCE_LABEL: Record<string, string> = { note: "Page", pdf: "PDF", transcript: "Video", item: "Shelf", board: "Board", web: "Wikipedia" };
@@ -198,7 +201,7 @@ function UsagePill({ usage }: { usage: RanganUsageSummary }) {
 export function RanganPanel() {
   const router = useRouter();
   const pathname = usePathname();
-  const { turns, pending, usage, close, ask, retry, clear, summarize, explore } = useRanganStore();
+  const { turns, pending, usage, close, ask, retry, clear, summarize, explore, tip } = useRanganStore();
   const boardNoteId = useNotePanelStore((state) => state.noteId);
   const [draft, setDraft] = useState("");
   const [pdf, setPdf] = useState<PdfOpen | null>(null);
@@ -216,6 +219,29 @@ export function RanganPanel() {
   // Closing the panel ends voice typing or voice mode: the microphone is never left on.
   useEffect(() => () => stopVoice(), []);
   const loadingConversation = useRanganStore((state) => state.loadingConversation);
+  const followUp = useRanganStore((state) => state.followUp);
+
+  // "Add X to it" about a saved page or board: open it, wait until it is on screen, then ask again there.
+  useEffect(() => {
+    if (!followUp) return;
+    const { open, request } = followUp;
+    const href = open.type === "page" ? `/notes/${encodeURIComponent(open.noteId)}` : `/workspaces/${encodeURIComponent(open.boardId)}`;
+    const isOpen = () => (open.type === "page" ? useOpenPage.getState().page?.noteId === open.noteId : openBoard()?.id === open.boardId);
+    if (!isOpen()) router.push(href);
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      if (isOpen()) {
+        window.clearInterval(timer);
+        useRanganStore.getState().clearFollowUp();
+        void retry(request);
+      } else if (Date.now() - started > 15_000) {
+        window.clearInterval(timer);
+        useRanganStore.getState().clearFollowUp();
+        toast.error("That didn't open in time. Open it and ask again.");
+      }
+    }, 300);
+    return () => window.clearInterval(timer);
+  }, [followUp, retry, router]);
   const onBoard = pathname?.startsWith("/workspaces/") ?? false;
   const spent = usage !== null && usage.remaining <= 0;
   // The page in front of the student: the open page, or the page in the board's side panel.
@@ -302,6 +328,16 @@ export function RanganPanel() {
     const question = text.trim();
     if (!question || pending || spent) return;
     setShowHistory(false);
+    // "/summarize", "/quiz", "/flashcards" and "/explore" open their own tools.
+    const parsed = parseCommand(question);
+    if (parsed?.command === "summarize" || parsed?.command === "quiz" || parsed?.command === "flashcards") {
+      startStudy(parsed.command);
+      return;
+    }
+    if (parsed?.command === "explore") {
+      void explore(currentNoteId ? `note:${currentNoteId}` : undefined, "/explore");
+      return;
+    }
     // "What should I explore next?" gets a card built from the page in front of the student.
     if (isExploreRequest(question)) void explore(currentNoteId ? `note:${currentNoteId}` : undefined, question);
     else void ask(question);
@@ -313,7 +349,19 @@ export function RanganPanel() {
     send(draft);
   };
 
+  const commandMenu = matchingCommands(draft);
+  const pickCommand = (name: string) => {
+    setDraft(`/${name} `);
+    inputRef.current?.focus();
+  };
+
   const onInputKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Tab or Enter on a half-typed command completes the first match.
+    if ((event.key === "Tab" || event.key === "Enter") && !event.shiftKey && commandMenu.length > 0 && !parseCommand(draft)) {
+      event.preventDefault();
+      pickCommand(commandMenu[0].name);
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
       submit();
@@ -333,8 +381,8 @@ export function RanganPanel() {
     body = (
       <div className="rangan-empty">
         <RanganLogo size={64} className="rangan-empty-logo" />
-        <p className="rangan-empty-title">Ask about anything in your library</p>
-        <p className="rangan-empty-text">Rangan reads your pages, PDFs and videos and answers with links to where it found things.</p>
+        <p className="rangan-empty-title">Ask Rangan anything</p>
+        <p className="rangan-empty-text">Questions, explanations and plans, with links when your pages, PDFs or videos have the answer. Type / to make pages, boards, tasks and study plans.</p>
         <div className="rangan-examples">
           {EXAMPLES.map((example) => (
             <button
@@ -498,6 +546,17 @@ export function RanganPanel() {
               ))}
             </div>
           ) : null}
+          {tip && !pending ? <p className="rangan-tip">{tip}</p> : null}
+          {commandMenu.length > 0 ? (
+            <div className="rangan-commands" role="listbox" aria-label="Commands">
+              {commandMenu.map((entry) => (
+                <button key={entry.name} type="button" role="option" aria-selected={false} className="rangan-command" onClick={() => pickCommand(entry.name)}>
+                  <span className="rangan-command-name">/{entry.name}</span>
+                  <span className="rangan-command-label">{entry.label}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
           <div className="rangan-input-row">
             <textarea
               ref={inputRef}
@@ -505,7 +564,7 @@ export function RanganPanel() {
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={onInputKey}
-              placeholder={spent ? "You've used today's questions" : voiceMode === "conversation" ? "Talk is on: just speak" : "Ask Rangan…"}
+              placeholder={spent ? "You've used today's questions" : voiceMode === "conversation" ? "Talk is on: just speak" : "Ask anything, or type / for commands"}
               aria-label="Ask Rangan"
               rows={1}
               maxLength={2_000}
@@ -516,14 +575,44 @@ export function RanganPanel() {
               {pending ? <Loader2 size={16} className="rangan-spin" /> : <Send size={16} />}
             </button>
           </div>
-          <p className="rangan-privacy">
-            Rangan can make mistakes. Always verify important information.
-          </p>
+          <div className="rangan-foot">
+            <RanganModelPicker />
+            <p className="rangan-privacy">Rangan can make mistakes. Always verify important information.</p>
+          </div>
         </form>
       </aside>
       {pdf ? <NotePdfViewer assetId={pdf.assetId} title={pdf.title} initialPage={pdf.page} onClose={() => setPdf(null)} /> : null}
     </>,
     document.body,
+  );
+}
+
+/** Which model answers: "Auto" runs the usual free chain; a pick is tried first. Remembered on this device. */
+function RanganModelPicker() {
+  const [choice, setChoice] = useState<RanganModelChoice>("auto");
+  useEffect(() => setChoice(readModelChoice()), []);
+  const current = RANGAN_MODEL_CHOICES.find((option) => option.id === choice);
+  return (
+    <label className="rangan-model" title={current?.hint}>
+      <Cpu size={13} aria-hidden />
+      <span className="rangan-sr">Model</span>
+      <select
+        value={choice}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (!isRanganModelChoice(next)) return;
+          setChoice(next);
+          saveModelChoice(next);
+        }}
+        aria-label="Rangan's model"
+      >
+        {RANGAN_MODEL_CHOICES.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

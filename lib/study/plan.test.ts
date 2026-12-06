@@ -382,6 +382,7 @@ test("a chat message asks for a plan only when it names one or opens by asking f
     "i want to plan this for my exam on friday",
     "help me study this before my exam next week",
     "I need to revise these notes by Sunday",
+    "plan my study sessions around my gym days",
   ]) {
     assert.equal(isPlanRequest(message), true, message);
   }
@@ -395,6 +396,13 @@ test("a chat message asks for a plan only when it names one or opens by asking f
     "What should I study before my exam?",
     "how do I prepare for interviews",
     "make flashcards to revise for my test",
+    "make a plan to run 5 km daily",
+    "create a workout schedule for the gym",
+    "plan my meals for the week",
+    "make me a sleep schedule",
+    "add revise chemistry chapter 4 to my planner for tomorrow",
+    "remind me to study chapter 2 before friday",
+    "put revise notes in my calendar for monday",
     "",
   ]) {
     assert.equal(isPlanRequest(message), false, message);

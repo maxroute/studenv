@@ -43,6 +43,8 @@ export type CompletionOptions = {
    * models ignore it. The chain's default is "low"; checking answers needs more.
    */
   reasoning?: "low" | "medium" | "high";
+  /** A provider the student chose: tried first, with the rest of the chain behind it. */
+  prefer?: ProviderId;
 };
 
 export type CompletionResult = {
@@ -225,9 +227,15 @@ function serverDeps(): FallbackDeps {
   };
 }
 
+/** The chain with `prefer` moved to the front; the others stay behind it as fallbacks. */
+export function chainPreferring(prefer: ProviderId | undefined, chain: readonly ProviderSpec[] = PROVIDER_CHAIN): readonly ProviderSpec[] {
+  const first = prefer ? chain.find((spec) => spec.id === prefer) : undefined;
+  return first ? [first, ...chain.filter((spec) => spec !== first)] : chain;
+}
+
 /** The real chain, reading keys from the server environment. */
 export function complete(messages: ChatMessage[], options: CompletionOptions = {}) {
-  return completeWithFallback(messages, options, serverDeps());
+  return completeWithFallback(messages, options, serverDeps(), chainPreferring(options.prefer));
 }
 
 /**

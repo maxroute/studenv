@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AiUnavailableError,
+  chainPreferring,
   completeWithFallback,
   parseRetryAfter,
+  PROVIDER_CHAIN,
   type FallbackDeps,
   type ProviderEnv,
   type ProviderId,
@@ -190,4 +192,10 @@ test("Gemini gets room for its thinking on top of the reply's limit; the others 
   };
   await completeWithFallback(ASK, { maxTokens: 1_000 }, deps);
   assert.deepEqual(limits, [[BIG, 1_000], [SMALL, 1_000], [CF, 1_000], ["gemini-3.5-flash", 5_000]]);
+});
+
+test("a chosen provider goes first, with the rest of the chain behind it as fallbacks", () => {
+  assert.deepEqual(chainPreferring("gemini").map((spec) => spec.id), ["gemini", "groq-large", "groq-small", "cloudflare"]);
+  assert.deepEqual(chainPreferring(undefined).map((spec) => spec.id), PROVIDER_CHAIN.map((spec) => spec.id));
+  assert.equal(chainPreferring("groq-large")[0].id, "groq-large");
 });

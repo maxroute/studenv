@@ -19,7 +19,8 @@ import { coveringResult, exploreInstruction, parseExploreReply } from "@/lib/ran
 import { draftLinks, editInstruction, finishDraft, guessPageKind, newPageTopic, outline, PAGE_SYSTEM_PROMPT, pageInstruction, parseEditPlan, unlinkMissing, type PageChange, type PageKind } from "@/lib/rangan/page";
 import { smallTalk, smallTalkReply, whatAboutReply } from "@/lib/rangan/small-talk";
 import { looksLikePageEdit, pageToolsInstruction, parsePageOps, PAGE_TOOLS_SYSTEM_PROMPT, type PageOp, type PageToolBlock } from "@/lib/rangan/page-ops";
-import { asksForTask, clockOrUtc, parseTaskDrafts, TASK_SYSTEM_PROMPT, taskInstruction, type RanganTaskDraft } from "@/lib/rangan/task";
+import { asksForTask, clockOrUtc, looksLikeTaskChange, parseTaskDrafts, TASK_SYSTEM_PROMPT, taskInstruction, type RanganTaskDraft } from "@/lib/rangan/task";
+import { namedKind, repeatedTask, similarItems, titleWords, type PlannerTask } from "@/lib/rangan/existing";
 import { aboutSubject, countMentioned, mentionsAny, parseReading, READING_SYSTEM_PROMPT, readingInstruction, type RequestReading } from "@/lib/rangan/request";
 import { openBoardPassages, openPagePassages, pickOpenPassages, type PassageOrigin } from "@/lib/rangan/open-source";
 import { extractJsonObject } from "@/lib/study/plan";
@@ -73,6 +74,12 @@ export type RanganDeps = {
   linkExists?: (href: string) => Promise<boolean>;
   /** A quick call on the smaller models, for reading a request's subject. Without it, the question is searched whole. */
   completeQuick?: (messages: ChatMessage[], options?: CompletionOptions) => Promise<CompletionResult>;
+  /** The user's pages or canvases whose titles contain any of the words, so Rangan can say "you already have …". */
+  findTitled?: (userId: string, kind: "page" | "board", words: string[]) => Promise<Array<{ id: string; title: string }>>;
+  /** The user's open planner tasks due between two days, so a task already there isn't added twice. */
+  openTasks?: (userId: string, from: string, to: string) => Promise<PlannerTask[]>;
+  /** True when the page is the user's and not deleted; checked before opening a saved page to change it. */
+  ownsPage?: (userId: string, noteId: string) => Promise<boolean>;
 };
 
 export type SummarySourceType = "note" | "pdf" | "transcript";
@@ -94,11 +101,15 @@ export type RanganAnswer = {
   support: { checked: boolean; removed: number; split?: number };
   /** A lesson video to watch, offered when the answer had to reach beyond the student's library. */
   video?: { videoId: string; title: string; channel: string };
+  /** A saved page or board to open first: the panel opens it, then asks again so the change is made there. */
+  open?: { type: "page"; noteId: string } | { type: "board"; boardId: string };
 };
 
 /** A new teaching page Rangan wrote, for the student to look over and create. Nothing is saved yet. */
 export type RanganPageDraft = Omit<RanganAnswer, "answer" | "kind"> & {
   kind: "page";
+  /** A new version of the page drafted just before, to show in its place. */
+  revised?: true;
   /** Page drafts and edits have no chat answer. */
   answer?: undefined;
   title: string;
@@ -112,6 +123,8 @@ export type RanganPageDraft = Omit<RanganAnswer, "answer" | "kind"> & {
   map?: RanganMap;
   /** The check of the page's answers and facts: `fixed` corrections applied; `checked` false when it couldn't run. */
   factCheck?: { checked: boolean; fixed: number };
+  /** The student's pages on the same subject: the draft is still offered, with these to open or add to instead. */
+  existing?: Array<{ noteId: string; title: string }>;
 };
 
 /** A library passage a map branch is based on, to become a card on the board. */
@@ -142,6 +155,10 @@ export type RanganMapDraft = Omit<RanganAnswer, "answer" | "kind"> & {
   /** Map drafts have no chat answer. */
   answer?: undefined;
   map: RanganMap;
+  /** A new version of the board drafted just before, to show in its place. */
+  revised?: true;
+  /** The student's canvases on the same subject, to open instead. */
+  existing?: Array<{ boardId: string; title: string }>;
 };
 
 /** Additions Rangan suggests to the open board, for the student to look over and apply. */
@@ -175,6 +192,8 @@ export type RanganPageEdit = Omit<RanganAnswer, "answer" | "kind"> & {
 /** Tasks Rangan drafted for the planner, for the student to look over and add. Nothing is saved yet. */
 export type RanganTaskReply = Omit<RanganAnswer, "answer" | "kind"> & {
   kind: "task";
+  /** A new version of the tasks drafted just before, to show in their place. */
+  revised?: true;
   /** Task drafts have no chat answer. */
   answer?: undefined;
   tasks: RanganTaskDraft[];
@@ -235,6 +254,44 @@ const sourceOf = (ref: string) => ref.split("#")[0];
 
 const passageLink = ({ content: _content, matchedBy: _matchedBy, ...link }: LibraryPassage): RanganPassageLink => link;
 
+/**
+ * The reading with a command's action in place of the guessed ones: "/note"
+ * makes a page, "/board" a board, "/task" tasks, "/edit" a change. Without a
+ * reading (the quick model failed), the command's text is the subject.
+ */
+function withCommand(reading: RequestReading | null, input: RanganAskInput): RequestReading | null {
+  const command = input.command;
+  if (!command) return reading;
+  const actions: RequestReading["actions"] = command === "note" ? ["page"] : command === "board" ? ["board"] : command === "task" ? ["task"] : ["edit"];
+  const topic = input.question.trim().slice(0, 120) || null;
+  const base: RequestReading = reading ?? { subject: topic, search: topic ?? "", names: topic ? [topic] : [], terms: [], actions: [], chat: false, answer: "library" };
+  return { ...base, actions, chat: false };
+}
+
+/** When Wikipedia may be used for a question's passages. */
+type WebUse = "fallback" | "never" | "always";
+
+/** Redo something Rangan made, with the student's change, keeping the rest. */
+function reviseInstruction(kind: "page", markdown: string, change: string): string {
+  return [
+    `Here is the ${kind} you wrote for the student, in Markdown:`,
+    `"""\n${markdown.slice(0, 24_000)}\n"""`,
+    `The student asks for this change: """${change.slice(0, 2_000)}"""`,
+    `Write the whole ${kind} again with that change made. Keep everything the change doesn't touch: the title, sections, wording, examples, links and embeds. Reply with only the Markdown of the ${kind}.`,
+  ].join("\n\n");
+}
+
+/** For a question the model answers itself and the library has nothing on: no talk of sources. */
+const DIRECT_INSTRUCTION = [
+  "This question is answered from your own knowledge; no passages come with it.",
+  "Answer it directly and completely, as a knowledgeable friend would: a plan gets concrete steps (days, amounts, times), advice gets specifics, an explanation gets a clear example.",
+  "Don't mention the student's library, notes, sources or Wikipedia, and don't use a \"Beyond your sources\" heading.",
+].join(" ");
+
+/** For a question the model answers itself where the library has something on it. */
+const DIRECT_WITH_PASSAGES_INSTRUCTION =
+  "Answer this from your own knowledge, directly and completely. Use a passage only where it adds something the student wrote down, citing it; don't say that something isn't in their notes, and don't use a \"Beyond your sources\" heading for what you add.";
+
 export const RANGAN_SYSTEM_PROMPT = [
   "You are Rangan, the librarian and learning companion inside Studenv, a study app.",
   "Help the student understand, connect and remember what they are studying.",
@@ -257,6 +314,7 @@ export const RANGAN_SYSTEM_PROMPT = [
   "When teaching a topic, explain how it works step by step with a concrete example, not just a list of headings.",
   "If you are not sure of something, say so instead of guessing.",
   "Earlier messages in the conversation are context: \"that\", \"it\" or \"what you just said\" refer to them.",
+  "This reply is only words: nothing in the app has been changed by it. Never say you moved, added, saved, scheduled or changed anything.",
   "Inside Studenv you can also write new pages, change the open page, make boards (whiteboards, mind maps, flowcharts, roadmaps), change the open board, add tasks to the planner and make study plans. The student asks for these in plain words, like \"make a board on this\". Never tell them to use another app (Miro, Notion, Excalidraw) for something Studenv does; if they seem to want one of these, tell them to ask for it the same way.",
 ].join(" ");
 
@@ -264,8 +322,51 @@ export const RANGAN_SYSTEM_PROMPT = [
 function earlierConversation(history: RanganAskInput["history"]): string {
   const turns = (history ?? []).slice(-6);
   if (!turns.length) return "";
-  const lines = turns.map((turn) => `${turn.role === "user" ? "Student" : "Rangan"}: ${turn.content.replace(/\s+/g, " ").slice(0, 700)}`);
-  return `Earlier in this conversation (context only; the student's newest request below is what to do):\n"""\n${lines.join("\n")}\n"""\n\n`;
+  // Rangan's latest reply is given whole: "make a page on that" needs all of it, not its first lines.
+  const lastReply = turns.map((turn) => turn.role).lastIndexOf("assistant");
+  const lines = turns.map((turn, index) => `${turn.role === "user" ? "Student" : "Rangan"}: ${index === lastReply ? turn.content.trim() : turn.content.replace(/\s+/g, " ").slice(0, 700)}`);
+  return `Earlier in this conversation (context only; the student's newest request below is what to do; "that", "it" and "this" usually mean Rangan's latest reply):\n"""\n${lines.join("\n")}\n"""\n\n`;
+}
+
+/** What Rangan last made, in a few words for the reading step. */
+function madeLine(made: RanganAskInput["made"]): string | undefined {
+  if (!made) return undefined;
+  if (made.kind === "page") return `a page, "${made.title}"${made.noteId ? " (created, not open)" : " (a draft, not created yet)"}`;
+  if (made.kind === "board") return `a board, "${made.title}"${made.boardId ? " (created, not open)" : " (a draft, not created yet)"}`;
+  return `planner tasks: ${made.tasks.map((task) => task.title).slice(0, 6).join("; ")}${made.saved ? " (added to the planner)" : " (drafts, not added yet)"}`;
+}
+
+/**
+ * The page or board Rangan just made, whole, for "put that in my planner":
+ * the tasks come from what it says, not from the last thing the student asked.
+ */
+function madeMaterial(made: RanganAskInput["made"]): string {
+  if (!made || made.kind === "tasks") return "";
+  const body = made.kind === "page" ? made.markdown.slice(0, 12_000) : made.outline.map((line) => `- ${line}`).join("\n");
+  return `What Rangan just made (a ${made.kind}, "${made.title}"). When the message says "that", "it" or "this", make the tasks from what this says to do: one task per thing to do, spread over the days it gives (up to 10):\n"""\n${body}\n"""\n\n`;
+}
+
+/** The id in a "note:<id>" or "workspace:<id>" ref, or undefined. */
+function refId(ref: string | undefined): string | undefined {
+  return ref ? ref.slice(ref.indexOf(":") + 1) || undefined : undefined;
+}
+
+/**
+ * New drafts matched to the planner tasks they change: by position when the
+ * list kept its length, otherwise by the same title. A draft with no match is
+ * a new task.
+ */
+export function linkUpdates(drafts: RanganTaskDraft[], updating: ReadonlyArray<{ id: string; title: string }>): RanganTaskDraft[] {
+  if (!updating.length) return drafts;
+  if (drafts.length === updating.length) return drafts.map((draft, index) => ({ ...draft, updates: updating[index].id }));
+  const left = [...updating];
+  return drafts.map((draft) => {
+    const words = titleWords(draft.title).sort().join(" ");
+    const at = left.findIndex((task) => titleWords(task.title).sort().join(" ") === words);
+    if (at < 0) return draft;
+    const [match] = left.splice(at, 1);
+    return { ...draft, updates: match.id };
+  });
 }
 
 /** True when outside text is about the subject: its name and a core term, or two core terms. Without a subject, anything goes. */
@@ -340,7 +441,7 @@ export function createRanganService(deps: RanganDeps) {
    * model call that uses no daily question. Null when it can't be read; the
    * question is then searched as before.
    */
-  async function readRequest(question: string, history: RanganAskInput["history"], openPage?: string, openBoard?: string, area?: RanganAskInput["where"]): Promise<RequestReading | null> {
+  async function readRequest(question: string, history: RanganAskInput["history"], openPage?: string, openBoard?: string, area?: RanganAskInput["where"], made?: string): Promise<RequestReading | null> {
     if (!deps.completeQuick) return null;
     // The last exchange, so "make a board on that" knows what "that" is.
     const previous = (history ?? [])
@@ -351,9 +452,10 @@ export function createRanganService(deps: RanganDeps) {
       const result = await deps.completeQuick(
         [
           { role: "system", content: READING_SYSTEM_PROMPT },
-          { role: "user", content: readingInstruction(question, previous, openPage, openBoard, area) },
+          { role: "user", content: readingInstruction(question, previous, openPage, openBoard, area, made) },
         ],
-        { maxTokens: 300, temperature: 0 },
+        // Thought through, not pattern-matched: medium reasoning, with room for it in the reply.
+        { maxTokens: 1_200, temperature: 0, reasoning: "medium" },
       );
       return parseReading(result.text);
     } catch {
@@ -377,6 +479,7 @@ export function createRanganService(deps: RanganDeps) {
     query: string,
     reading: RequestReading | null = null,
     open: { question: string; page?: RanganAskInput["page"]; board?: RanganAskInput["board"] } | null = null,
+    web: WebUse = "fallback",
   ): Promise<LibraryPassage[]> {
     const openAll = open?.board ? openBoardPassages(open.board) : open?.page ? openPagePassages(open.page) : [];
     const first: LibraryPassage[] = pickOpenPassages(openAll, open?.question ?? query, reading).map((passage) => ({
@@ -391,9 +494,11 @@ export function createRanganService(deps: RanganDeps) {
       .filter((passage) => !openRef || (passage.ref !== openRef && !passage.ref.startsWith(`${openRef}#`)))
       .map((passage) => ({ ...passage, origin: "library" as const }));
     const ours = [...first, ...library].slice(0, MAX_CONTEXT_PASSAGES);
-    if (ours.length >= WEB_FALLBACK_BELOW || !deps.searchWeb) return ours;
-    const web = (await webPassages(reading, query)).map((passage) => ({ ...passage, origin: "web" as const }));
-    return [...ours, ...web].slice(0, MAX_CONTEXT_PASSAGES);
+    if (web === "never" || !deps.searchWeb || (web === "fallback" && ours.length >= WEB_FALLBACK_BELOW)) return ours;
+    const online = (await webPassages(reading, query)).map((passage) => ({ ...passage, origin: "web" as const }));
+    // Asked for facts, the web gets room even when the library has plenty.
+    const kept = web === "always" ? ours.slice(0, Math.max(0, MAX_CONTEXT_PASSAGES - online.length)) : ours;
+    return [...kept, ...online].slice(0, MAX_CONTEXT_PASSAGES);
   }
 
   /**
@@ -429,7 +534,7 @@ export function createRanganService(deps: RanganDeps) {
   }
 
   /** A new teaching page on the request's subject, cited from the library or Wikipedia. Nothing is saved. */
-  async function writePage(input: RanganAskInput, reading: RequestReading, passages: LibraryPassage[], usage: RanganUsageSummary): Promise<RanganPageDraft> {
+  async function writePage(input: RanganAskInput, reading: RequestReading, passages: LibraryPassage[], usage: RanganUsageSummary, revise?: { title: string; markdown: string }): Promise<RanganPageDraft> {
     const subject = reading.subject ?? reading.search;
     const kind = guessPageKind(input.question);
     // A real lesson video, found first so the page can place it; none is fine.
@@ -439,7 +544,12 @@ export function createRanganService(deps: RanganDeps) {
     const result = await deps.complete(
       [
         { role: "system", content: PAGE_SYSTEM_PROMPT },
-        { role: "user", content: earlierConversation(input.history) + `${buildLibraryContext(passages)}\n\n${pageInstruction(input.question, subject, { kind, video })}` },
+        {
+          role: "user",
+          content: revise
+            ? earlierConversation(input.history) + reviseInstruction("page", revise.markdown, input.question)
+            : earlierConversation(input.history) + madeMaterial(input.made) + `${buildLibraryContext(passages)}\n\n${pageInstruction(input.question, subject, { kind, video })}`,
+        },
       ],
       { maxTokens: 4_000, temperature: 0.4 },
     );
@@ -471,7 +581,71 @@ export function createRanganService(deps: RanganDeps) {
       citations: citationsFor(markdown, passages),
       support,
       factCheck: { checked: factCheck.checked, fixed: factCheck.fixed },
+      ...(revise ? { revised: true as const } : {}),
     };
+  }
+
+  /**
+   * "Add X to it", "make it shorter": a change to what Rangan last made, when
+   * it isn't open. A draft is redone with the change and shown in place of
+   * the old one; a saved page or board is opened, and the panel asks again
+   * there (the question is given back, since that ask uses one); tasks are
+   * drafted again as a whole new list, and tasks already in the planner are
+   * changed there rather than added again. A saved page or board that has
+   * since been deleted is redone as a draft.
+   */
+  async function changeMade(userId: string, input: RanganAskInput, made: NonNullable<RanganAskInput["made"]>, reading: RequestReading | null, usage: RanganUsageSummary): Promise<RanganReply> {
+    if (made.kind === "page" && made.noteId && (!deps.ownsPage || (await deps.ownsPage(userId, made.noteId).catch(() => true)))) {
+      await deps.refundQuestion(userId, utcDayStart(deps.now()));
+      return { answer: `Opening "${made.title}" to make that change…`, open: { type: "page", noteId: made.noteId }, provider: "rangan", usage: await getUsage(userId), citations: [], support: { checked: true, removed: 0 } };
+    }
+    if (made.kind === "board" && made.boardId && (!deps.ownsBoard || (await deps.ownsBoard(userId, made.boardId).catch(() => true)))) {
+      await deps.refundQuestion(userId, utcDayStart(deps.now()));
+      return { answer: `Opening "${made.title}" to make that change…`, open: { type: "board", boardId: made.boardId }, provider: "rangan", usage: await getUsage(userId), citations: [], support: { checked: true, removed: 0 } };
+    }
+    const base: RequestReading = reading ?? { subject: made.kind === "tasks" ? null : made.title, search: made.kind === "tasks" ? "" : made.title, names: [], terms: [], actions: [], chat: false, answer: "direct" };
+    if (made.kind === "page") return writePage(input, { ...base, subject: base.subject ?? made.title }, [], usage, { title: made.title, markdown: made.markdown });
+    if (made.kind === "board") {
+      const question = `Redo the board "${made.title}" with this change: ${input.question}\nIts current branches:\n${made.outline.join("\n")}\nKeep what isn't asked to change.`;
+      const map = await writeMap({ ...input, question, made: undefined }, { ...base, subject: base.subject ?? made.title }, []);
+      if (!map) throw Object.assign(new Error("Rangan couldn't redo that board. Please try again."), { status: 502 });
+      const { provider, ...rest } = map;
+      return { kind: "map", map: rest, provider, usage, citations: [], support: { checked: true, removed: 0 }, revised: true };
+    }
+    const list = made.tasks.map((task) => `- ${task.title} (${task.day}${task.time ? ` ${task.time}` : ""})`).join("\n");
+    const question = `${made.saved ? "These tasks are already in the planner" : "These are the tasks you drafted"}:\n${list}\nThe student now says: ${input.question}\nGive the whole list of tasks as it should be after this change, in the same order, keeping each task's title unless the change is to it.`;
+    // Tasks already added are changed in the planner, not added again: each new draft is matched to the task it changes.
+    const updating = made.saved ? made.tasks.flatMap((task) => (task.id ? [{ id: task.id, title: task.title }] : [])) : [];
+    const reply = await draftTasks(userId, { ...input, question }, usage, updating);
+    return made.saved ? reply : { ...reply, revised: true };
+  }
+
+  /** The student's pages or canvases on the same subject as a new draft; none when the lookup fails. */
+  async function existingFor(userId: string, kind: "page" | "board", subject: string, title: string, skip: Array<string | undefined>): Promise<Array<{ id: string; title: string }>> {
+    if (!deps.findTitled) return [];
+    const words = [...new Set([...titleWords(subject), ...titleWords(title)])].slice(0, 6);
+    if (!words.length) return [];
+    const found = await deps.findTitled(userId, kind, words).catch(() => []);
+    return similarItems(subject, title, found, skip.filter((id): id is string => Boolean(id)));
+  }
+
+  /**
+   * Drafts marked with the planner task each repeats, so the panel can say
+   * "already in your planner" instead of adding it twice. Drafts that change
+   * a task already added are compared with the others only.
+   */
+  async function markRepeats(userId: string, tasks: RanganTaskDraft[]): Promise<RanganTaskDraft[]> {
+    if (!deps.openTasks || !tasks.length) return tasks;
+    const days = tasks.map((task) => task.day).sort();
+    const shift = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00Z`) + by * 86_400_000).toISOString().slice(0, 10);
+    const open = await deps.openTasks(userId, shift(days[0], -7), shift(days[days.length - 1], 7)).catch(() => []);
+    const changing = new Set(tasks.flatMap((task) => (task.updates ? [task.updates] : [])));
+    const others = open.filter((task) => !changing.has(task.id));
+    return tasks.map((task) => {
+      if (task.updates) return task;
+      const repeat = repeatedTask(task, others);
+      return repeat ? { ...task, already: { id: repeat.id, day: repeat.day, time: repeat.time } } : task;
+    });
   }
 
   /**
@@ -498,18 +672,18 @@ export function createRanganService(deps: RanganDeps) {
   }
 
   /** Planner tasks for what the student said they want to do, on their own clock. Nothing is saved. */
-  async function draftTasks(input: RanganAskInput, usage: RanganUsageSummary): Promise<RanganTaskReply> {
+  async function draftTasks(userId: string, input: RanganAskInput, usage: RanganUsageSummary, updating: Array<{ id: string; title: string }> = []): Promise<RanganTaskReply> {
     const clock = clockOrUtc(input.clock, deps.now());
     const result = await deps.complete(
       [
         { role: "system", content: TASK_SYSTEM_PROMPT },
-        { role: "user", content: earlierConversation(input.history) + taskInstruction(input.question, clock) },
+        { role: "user", content: earlierConversation(input.history) + madeMaterial(input.made) + taskInstruction(input.question, clock) },
       ],
       { maxTokens: 800, temperature: 0 },
     );
     const tasks = parseTaskDrafts(result.text, clock);
     if (!tasks.length) throw Object.assign(new Error("Rangan couldn't work out the task. Try saying what to do and by when."), { status: 502 });
-    return { kind: "task", tasks, provider: result.provider, usage, citations: [], support: { checked: true, removed: 0 } };
+    return { kind: "task", tasks: await markRepeats(userId, linkUpdates(tasks, updating)), provider: result.provider, usage, citations: [], support: { checked: true, removed: 0 } };
   }
 
   /** A change to the open page as the student described it. Nothing is applied: the student sees it first. */
@@ -525,7 +699,8 @@ export function createRanganService(deps: RanganDeps) {
           { role: "system", content: PAGE_TOOLS_SYSTEM_PROMPT },
           { role: "user", content: earlierConversation(input.history) + `${buildLibraryContext(passages)}\n\n${pageToolsInstruction(input.question, page.title, toolBlocks, page.selection ?? null)}` },
         ],
-        { maxTokens: 3_000, temperature: 0.2 },
+        // Room for new sections, not just small fixes.
+        { maxTokens: 4_500, temperature: 0.2 },
       );
       const parsed = parsePageOps(normalizeCitationMarks(result.text), toolBlocks);
       if (!parsed) throw Object.assign(new Error("Rangan couldn't work out a safe change to this page. Try saying exactly what to change."), { status: 502 });
@@ -587,7 +762,7 @@ export function createRanganService(deps: RanganDeps) {
   /** A mind map of the request's subject; branches note the passage they are based on. Nothing is saved. */
   async function writeMap(input: RanganAskInput, reading: RequestReading, passages: LibraryPassage[]): Promise<(RanganMap & { provider: ProviderId }) | null> {
     const subject = reading.subject ?? reading.search;
-    const context = earlierConversation(input.history) + buildLibraryContext(passages);
+    const context = earlierConversation(input.history) + madeMaterial(input.made) + buildLibraryContext(passages);
     // The diagrams are planned at the same time as the map; a board without them is still a board.
     const [result, plan] = await Promise.all([
       deps.complete(
@@ -698,6 +873,11 @@ export function createRanganService(deps: RanganDeps) {
   }
 
   async function ask(userId: string, input: RanganAskInput): Promise<RanganReply> {
+    // A chosen model is tried first on every model call this answer makes.
+    if (input.model) {
+      const { model, ...rest } = input;
+      return createRanganService({ ...deps, complete: (messages, options) => deps.complete(messages, { ...options, prefer: model }) }).ask(userId, rest);
+    }
     // "Hello", "thanks", "what's your name": answered at once, with no search and no question used.
     const talk = input.focus ? null : smallTalk(input.question);
     if (talk) {
@@ -706,11 +886,13 @@ export function createRanganService(deps: RanganDeps) {
     return withQuestion(userId, async (usage) => {
       // "Explain this": the selected text steers the search and is quoted to the model.
       // Otherwise the request is read first, so only its subject is searched.
-      const read = input.focus ? null : await readRequest(input.question, input.history, input.page?.title, input.board?.title, input.where);
+      const read = input.focus ? null : withCommand(await readRequest(input.question, input.history, input.page?.title, input.board?.title, input.where, madeLine(input.made)), input);
+      // A command already says what to do; without one, these catch requests the reading missed.
+      const command = input.focus ? undefined : input.command;
       // "notes on sql joins" asks for a page however it's worded, even when the reading missed it.
-      const pageTopic = input.focus ? null : newPageTopic(input.question);
+      const pageTopic = input.focus || command ? null : newPageTopic(input.question);
       // "Create the board", "draw a flowchart of this": a new board, when none is open.
-      const boardWanted = !input.focus && !input.board && !pageTopic && asksForBoard(input.question) && !read?.actions.includes("board");
+      const boardWanted = !input.focus && !command && !input.board && !pageTopic && asksForBoard(input.question) && !read?.actions.includes("board");
       const base: RequestReading | null = boardWanted
         ? {
             subject: read?.subject ?? null,
@@ -719,6 +901,7 @@ export function createRanganService(deps: RanganDeps) {
             terms: read?.terms ?? [],
             actions: [...(read?.actions ?? []).filter((action) => action !== "task" && action !== "plan" && action !== "edit"), "board"],
             chat: false,
+            answer: read?.answer ?? "library",
           }
         : read;
       const reading: RequestReading | null =
@@ -730,6 +913,7 @@ export function createRanganService(deps: RanganDeps) {
               terms: read?.terms ?? [],
               actions: [...(read?.actions ?? []).filter((action) => action !== "task" && action !== "plan"), "page"],
               chat: false,
+              answer: read?.answer ?? "library",
             }
           : base;
       // Something to do goes to the planner, from anywhere in the app. Asked for
@@ -759,26 +943,46 @@ export function createRanganService(deps: RanganDeps) {
         !input.focus &&
           input.board &&
           !reading?.actions.includes("page") &&
-          !asksForNewBoard(input.question) &&
-          (reading?.actions.includes("edit") || looksLikeBoardEdit(input.question, input.board.elements.some((element) => element.selected))),
+          (command === "edit" ||
+            (!command && !asksForNewBoard(input.question) && (reading?.actions.includes("edit") || looksLikeBoardEdit(input.question, input.board.elements.some((element) => element.selected))))),
       );
-      const editsPage = Boolean(!input.focus && input.page && !makesOther && (reading?.actions.includes("edit") || looksLikePageEdit(input.question, Boolean(input.page.selection))));
+      const editsPage = Boolean(
+        !input.focus && input.page && !makesOther && (command === "edit" || (!command && (reading?.actions.includes("edit") || looksLikePageEdit(input.question, Boolean(input.page.selection))))),
+      );
+      // A change to what Rangan just made, when it isn't open: the draft is redone, or the saved page or board is opened first.
+      const taskChange = !command && input.made?.kind === "tasks" && looksLikeTaskChange(input.question);
+      const wantsChange = command === "edit" || Boolean(reading?.actions.includes("edit")) || taskChange;
+      // With a page or board open, "move it to 7 am" or "add a branch to the canvas" can still mean what Rangan just made.
+      const named = namedKind(input.question);
+      const openKind = input.page ? "page" : input.board ? "board" : null;
+      const meansMade = !openKind || taskChange || (named !== null && named === input.made?.kind && named !== openKind);
+      if (!input.focus && wantsChange && input.made && meansMade) return changeMade(userId, input, input.made, reading, usage);
+      // "/edit" with nothing open has nothing to change: say so, and give the question back.
+      if (command === "edit" && !input.page && !input.board) {
+        await deps.refundQuestion(userId, utcDayStart(deps.now()));
+        return { answer: "Open a page or a board first, then use /edit to change it.", provider: "rangan", usage: await getUsage(userId), citations: [], support: { checked: true, removed: 0 } };
+      }
       // A study plan has its own flow, which reads the material and spreads it over days. The
       // question is given back (this throws inside the allowance) and the panel asks for the plan.
-      if (!editsPage && !editsBoard && !input.focus && reading?.actions.includes("plan") && !reading.actions.includes("task") && !makesOther && !asksForTask(input.question)) {
+      if (!command && !editsPage && !editsBoard && !input.focus && reading?.actions.includes("plan") && !reading.actions.includes("task") && !makesOther && !asksForTask(input.question)) {
         throw Object.assign(new Error("That's a request for a study plan."), { status: 409, details: { reroute: "plan" } });
       }
-      if (!editsPage && !editsBoard && !input.focus && ((reading?.actions.includes("task") && !makesOther) || asksForTask(input.question))) return draftTasks(input, usage);
+      if (command === "task" || (!command && !editsPage && !editsBoard && !input.focus && ((reading?.actions.includes("task") && !makesOther) || asksForTask(input.question)))) return draftTasks(userId, input, usage);
       const query = input.focus
         ? `${input.focus.text.slice(0, 400)} ${input.question}`.slice(0, 500)
         : reading?.search || retrievalQuery(input.question, input.history);
       // A change to the open page or board already sends it whole; otherwise it is the first place to look.
       const editing = Boolean((reading?.actions.includes("edit") && (input.board || input.page)) || editsPage || editsBoard);
-      const passages = await passagesFor(userId, query, reading, editing ? null : { question: input.question, page: input.page, board: input.board });
+      // Plans, advice and well-known topics come from the model itself: the student's
+      // library is still used when it has the subject, but Wikipedia never is.
+      const webUse: WebUse = input.focus ? "fallback" : reading?.answer === "direct" ? "never" : reading?.answer === "web" ? "always" : "fallback";
+      const passages = await passagesFor(userId, query, reading, editing ? null : { question: input.question, page: input.page, board: input.board }, webUse);
       if (editsBoard && input.board) return editBoard(userId, input, input.board, usage, passages);
       if (editsPage && input.page) return editPage(userId, input, input.page, passages, usage);
       if (reading?.actions.includes("page")) {
-        const page = await writePage(input, reading, passages, usage);
+        const written = await writePage(input, reading, passages, usage);
+        const similar = await existingFor(userId, "page", reading.subject ?? reading.search, written.title, [input.made?.kind === "page" ? input.made.noteId : undefined, refId(input.page?.ref)]);
+        const page: RanganPageDraft = similar.length ? { ...written, existing: similar.map((item) => ({ noteId: item.id, title: item.title })) } : written;
         if (!reading.actions.includes("board")) return page;
         // One request asked for both: the map comes with the page, for the same question.
         const map = await writeMap(input, reading, passages).catch(() => null);
@@ -788,20 +992,27 @@ export function createRanganService(deps: RanganDeps) {
         const map = await writeMap(input, reading, passages);
         if (!map) throw Object.assign(new Error("Rangan couldn't plan that map. Please try again."), { status: 502 });
         const { provider, ...rest } = map;
-        return { kind: "map", map: rest, provider, usage, citations: [], support: { checked: true, removed: 0 } };
+        const similar = await existingFor(userId, "board", reading.subject ?? reading.search, map.draft.title, [input.made?.kind === "board" ? input.made.boardId : undefined, refId(input.board?.ref)]);
+        return { kind: "map", map: rest, provider, usage, citations: [], support: { checked: true, removed: 0 }, ...(similar.length ? { existing: similar.map((item) => ({ boardId: item.id, title: item.title })) } : {}) };
       }
+      const direct = webUse === "never";
       const prompt = [
-        buildLibraryContext(passages),
+        direct && passages.length === 0 ? DIRECT_INSTRUCTION : buildLibraryContext(passages),
+        direct && passages.length > 0 ? DIRECT_WITH_PASSAGES_INSTRUCTION : null,
         input.focus ? `${focusBlock(input.focus)}\n${FOCUS_INSTRUCTION}` : null,
         `Question: ${input.question}`,
       ]
         .filter(Boolean)
         .join("\n\n");
-      const result = await deps.complete([
-        { role: "system", content: RANGAN_SYSTEM_PROMPT },
-        ...(input.history ?? []),
-        { role: "user", content: prompt },
-      ]);
+      // A question gets real thought before the answer, with room for that thinking.
+      const result = await deps.complete(
+        [
+          { role: "system", content: RANGAN_SYSTEM_PROMPT },
+          ...(input.history ?? []),
+          { role: "user", content: prompt },
+        ],
+        { reasoning: "medium", maxTokens: 2_048 },
+      );
       const { answer, support } = await checkSupport(withoutBeyondCitations(normalizeCitationMarks(result.text)), passages);
       // The library had too little, so the internet was used: a lesson video is offered too.
       const subject = reading?.subject;

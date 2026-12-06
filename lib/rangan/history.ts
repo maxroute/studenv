@@ -8,6 +8,7 @@
 // on what you just wrote" has nothing to refer to.
 
 import type { RanganTurn } from "@/hooks/use-rangan-store";
+import { namedKind } from "@/lib/rangan/existing";
 
 export type HistoryTurn = { role: "user" | "assistant"; content: string };
 
@@ -55,4 +56,52 @@ export function conversationHistory(all: readonly RanganTurn[], turns: number, c
     .filter((turn): turn is HistoryTurn => turn !== null && turn.content.trim().length > 0)
     .slice(-turns)
     .map((turn) => ({ role: turn.role, content: turn.content.slice(0, chars) }));
+}
+
+/** What Rangan last made, as the ask endpoint takes it. */
+export type MadeThing =
+  | { kind: "page"; title: string; markdown: string; noteId?: string }
+  | { kind: "board"; title: string; outline: string[]; boardId?: string }
+  | { kind: "tasks"; tasks: Array<{ title: string; day: string; time?: string; id?: string }>; saved: boolean };
+
+/** How far back a made thing still counts as "it": a few exchanges, not the whole chat. */
+const MADE_WITHIN_TURNS = 6;
+
+/**
+ * The page, board or tasks Rangan made most recently in the last few turns,
+ * with the turn it came from, so "add X to it" changes that thing. When the
+ * message names a kind ("add a quiz to the page"), the latest of that kind
+ * is meant, even if something else was made after it.
+ */
+export function lastMade(all: readonly RanganTurn[], message = ""): { turnId: string; made: MadeThing } | null {
+  const recent = all.slice(-MADE_WITHIN_TURNS);
+  const named = namedKind(message);
+  if (named) {
+    const kind = { page: "page", board: "map", tasks: "task" }[named];
+    const latest = [...recent].reverse().find((turn) => turn.role === kind);
+    if (latest) return lastMade([latest]);
+  }
+  for (let index = recent.length - 1; index >= 0; index -= 1) {
+    const turn = recent[index];
+    if (turn.role === "page") {
+      return { turnId: turn.id, made: { kind: "page", title: turn.draft.title.slice(0, 300), markdown: turn.draft.markdown.slice(0, 24_000), ...(turn.noteId ? { noteId: turn.noteId } : {}) } };
+    }
+    if (turn.role === "map") {
+      return {
+        turnId: turn.id,
+        made: { kind: "board", title: turn.map.draft.title.slice(0, 300), outline: turn.map.outline.slice(0, 80).map((line) => line.slice(0, 300)), ...(turn.boardId ? { boardId: turn.boardId } : {}) },
+      };
+    }
+    if (turn.role === "task") {
+      return {
+        turnId: turn.id,
+        made: {
+          kind: "tasks",
+          tasks: turn.tasks.slice(0, 20).map((task, at) => ({ title: task.title.slice(0, 300), day: task.day, ...(task.time ? { time: task.time } : {}), ...(turn.ids?.[at] ? { id: turn.ids[at] } : {}) })),
+          saved: turn.saved !== null,
+        },
+      };
+    }
+  }
+  return null;
 }

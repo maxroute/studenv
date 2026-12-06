@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { appArea, asksForTask, clockOrUtc, parseTaskDrafts, settleDue, taskInstruction, taskPayload } from "./task";
+import { appArea, asksForTask, clockOrUtc, looksLikeTaskChange, parseTaskDrafts, settleDue, taskInstruction, taskPayload } from "./task";
 
 const clock = { today: "2026-11-21", time: "20:15", timeZone: "Asia/Kolkata" };
 
@@ -70,4 +70,13 @@ test("without a usable clock from the browser, the server's UTC clock is used", 
   assert.deepEqual(clockOrUtc(undefined, now), { today: "2026-11-21", time: "18:40", timeZone: "UTC" });
   assert.deepEqual(clockOrUtc({ today: "21/11/2026", time: "x" }, now), { today: "2026-11-21", time: "18:40", timeZone: "UTC" });
   assert.deepEqual(clockOrUtc(clock, now), clock);
+});
+
+test("a new day or time for the tasks just drafted is a change to them", () => {
+  for (const message of ["move them to 7 am", "push the last one to saturday", "make all of them 6:30", "shift it to tomorrow evening"]) {
+    assert.equal(looksLikeTaskChange(message), true, message);
+  }
+  for (const message of ["what time should I run?", "make a page on that", "move to the next topic", "I run at 7 am"]) {
+    assert.equal(looksLikeTaskChange(message), false, message);
+  }
 });

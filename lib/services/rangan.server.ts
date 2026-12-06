@@ -10,6 +10,7 @@ import { searchWikipedia, wikiLanguage } from "@/lib/web/wikipedia";
 import { findYouTubeVideo } from "@/lib/web/youtube-search";
 import { linkExists } from "@/lib/web/link-check";
 import * as boardRepository from "@/lib/repositories/rangan-board.repository";
+import * as existingRepository from "@/lib/repositories/rangan-existing.repository";
 
 /** Rangan wired to the database and the real model chain. */
 export const rangan = createRanganService({
@@ -27,6 +28,9 @@ export const rangan = createRanganService({
   findImage: (query) => findCommonsImage(query),
   findVideo: (query, subject) => findYouTubeVideo(query, subject, { apiKey: process.env.YOUTUBE_API_KEY, language: wikiLanguage(subject) }),
   ownsBoard: async (userId, boardId) => Boolean(await workspaceRepository.findWorkspaceById(boardId, userId)),
+  ownsPage: async (userId, noteId) => Boolean(await boardRepository.findNoteCard(userId, noteId)),
+  findTitled: (userId, kind, words) => (kind === "page" ? existingRepository.pagesTitled(userId, words) : existingRepository.boardsTitled(userId, words)),
+  openTasks: existingRepository.openTasksBetween,
   findBoardCard: async (userId, ref) => {
     if (ref.type === "note") {
       const note = await boardRepository.findNoteCard(userId, ref.id);

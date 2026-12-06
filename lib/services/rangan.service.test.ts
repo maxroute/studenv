@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { AiUnavailableError, type ChatMessage } from "@/lib/ai/providers";
 import { ranganAskSchema } from "@/lib/models/rangan.model";
-import { createRanganService, RANGAN_SYSTEM_PROMPT, utcDayStart, type LibraryPassage, type RanganDeps } from "./rangan.service";
+import { createRanganService, linkUpdates, RANGAN_SYSTEM_PROMPT, utcDayStart, type LibraryPassage, type RanganDeps } from "./rangan.service";
 
 /** In-memory allowance table mirroring the repository's conditional increment. */
 const PASSAGES: LibraryPassage[] = [
@@ -555,6 +555,215 @@ test("with nothing on the subject in the library, Wikipedia is searched for the 
   // Nothing relevant comes back here, so the subject's other names are tried too.
   assert.deepEqual(webQueries, ["operating systems", "operating system", "OS"]);
   assert.doesNotMatch(sent[0].at(-1)?.content ?? "", /Word Power Made Easy/);
+});
+
+// --- Where an answer comes from ------------------------------------------------------
+
+const RUNNING_READING = JSON.stringify({ subject: "running 5 km", search: "running 5 km daily plan", names: ["running", "5 km run"], terms: ["pace", "warm up", "rest day"], actions: [], answer: "direct" });
+
+test("a plan to run 5 km is answered by the model itself: no Wikipedia, no talk of the library", async () => {
+  const { deps, webQueries, sent } = readingDeps({ reading: RUNNING_READING, library: [VOCABULARY], answer: "Week 1: run 1 km a day…" });
+  const result = await createRanganService(deps).ask("u1", { question: "make a plan to run 5 km daily" });
+  assert.deepEqual(webQueries, [], "the web is never searched");
+  const prompt = sent[0].at(-1)?.content ?? "";
+  assert.match(prompt, /answered from your own knowledge/);
+  assert.doesNotMatch(prompt, /library has nothing relevant/);
+  assert.doesNotMatch(prompt, /Word Power Made Easy/, "an unrelated book is not given");
+  assert.ok(result.kind === undefined);
+  assert.deepEqual(result.citations, []);
+});
+
+test("a direct answer still uses the student's notes when they are on the subject", async () => {
+  const reading = JSON.stringify({ subject: "operating systems", search: "operating system kernel", names: ["operating system", "OS"], terms: ["kernel", "process", "scheduler"], actions: [], answer: "direct" });
+  const { deps, webQueries, sent } = readingDeps({ reading });
+  await createRanganService(deps).ask("u1", { question: "explain what an operating system does" });
+  assert.deepEqual(webQueries, []);
+  const prompt = sent[0].at(-1)?.content ?? "";
+  assert.match(prompt, /CS notes › Kernel/);
+  assert.match(prompt, /Answer this from your own knowledge/);
+});
+
+test("a question that needs facts searches the web even when the library has the subject", async () => {
+  const reading = JSON.stringify({ subject: "operating systems", search: "operating system kernel", names: ["operating system", "OS"], terms: ["kernel", "process", "scheduler"], actions: [], answer: "web" });
+  const { deps, webQueries } = readingDeps({ reading, library: [OS_NOTE, OS_NOTE, OS_NOTE, OS_NOTE] });
+  await createRanganService(deps).ask("u1", { question: "when was the latest Linux kernel released?" });
+  assert.ok(webQueries.length > 0, "the web is searched");
+});
+
+test("a model the student picked is asked first on every call the answer makes", async () => {
+  const { deps } = readingDeps({ reading: RUNNING_READING });
+  const preferred: Array<string | undefined> = [];
+  const complete = deps.complete;
+  deps.complete = async (messages, options) => {
+    preferred.push(options?.prefer);
+    return complete(messages, options);
+  };
+  await createRanganService(deps).ask("u1", { question: "make a plan to run 5 km daily", model: "cloudflare" });
+  assert.ok(preferred.length > 0);
+  assert.ok(preferred.every((id) => id === "cloudflare"));
+});
+
+test("/note writes a page even when the reading saw only a question", async () => {
+  const reading = JSON.stringify({ subject: "photosynthesis", search: "photosynthesis", names: ["photosynthesis"], terms: ["chlorophyll"], actions: [], answer: "direct" });
+  const { deps } = readingDeps({ reading, answer: "# Photosynthesis\n\nPlants make food from light." });
+  const result = await createRanganService(deps).ask("u1", { question: "photosynthesis for class 10", command: "note" });
+  assert.equal(result.kind, "page");
+});
+
+test("/task drafts tasks, and /edit with nothing open asks to open something and gives the question back", async () => {
+  const { deps } = readingDeps({ reading: RUNNING_READING, answer: JSON.stringify({ tasks: [{ title: "Run 2 km", due: null }] }) });
+  const service = createRanganService(deps);
+  const tasks = await service.ask("u1", { question: "run 2 km tomorrow", command: "task" });
+  assert.equal(tasks.kind, "task");
+  const edit = await service.ask("u1", { question: "add questions", command: "edit" });
+  assert.ok(edit.kind === undefined && /Open a page or a board/.test(edit.answer));
+  assert.equal(edit.usage.used, 1, "only the /task question was used");
+});
+
+// --- Follow-ups about what Rangan just made ----------------------------------------
+
+const MADE_EDIT_READING = JSON.stringify({ subject: "the water cycle", search: "water cycle", names: ["water cycle"], terms: ["evaporation"], actions: ["edit"], answer: "direct" });
+const DRAFT_PAGE = { kind: "page" as const, title: "The Water Cycle", markdown: "# The Water Cycle\n\n## Evaporation\n\nThe sun heats water." };
+
+test("\"add a quiz to it\" redoes the page draft Rangan just wrote, instead of writing a new one", async () => {
+  const { deps, sent, quick } = readingDeps({ reading: MADE_EDIT_READING, answer: "# The Water Cycle\n\n## Evaporation\n\nThe sun heats water.\n\n## Quiz\n\n1. What heats the water?" });
+  const result = await createRanganService(deps).ask("u1", { question: "add a quiz to it", made: DRAFT_PAGE });
+  assert.equal(result.kind, "page");
+  assert.ok(result.kind === "page" && result.revised === true, "shown in place of the old draft");
+  assert.match(quick[0][1].content, /Rangan just made a page, "The Water Cycle"/);
+  assert.match(sent[0].at(-1)?.content ?? "", /The sun heats water[\s\S]*add a quiz to it/, "the whole draft goes with the change");
+});
+
+test("a change to a saved page that isn't open opens it first and gives the question back", async () => {
+  const { deps } = readingDeps({ reading: MADE_EDIT_READING });
+  const result = await createRanganService(deps).ask("u1", { question: "add a quiz to it", made: { ...DRAFT_PAGE, noteId: "n42" } });
+  assert.ok(result.kind === undefined);
+  assert.deepEqual(result.open, { type: "page", noteId: "n42" });
+  assert.equal(result.usage.used, 0);
+});
+
+test("a change to drafted tasks drafts the whole list again, in place of the old one", async () => {
+  const reading = JSON.stringify({ subject: null, search: "tasks", names: [], terms: [], actions: ["edit"] });
+  const { deps, sent } = readingDeps({ reading, answer: JSON.stringify({ tasks: [{ title: "Run 2 km", due: null }] }) });
+  const result = await createRanganService(deps).ask("u1", { question: "move it to 7 pm", made: { kind: "tasks", tasks: [{ title: "Run 2 km", day: "2026-11-21", time: "06:00" }], saved: false } });
+  assert.ok(result.kind === "task" && result.revised === true);
+  assert.match(sent[0].at(-1)?.content ?? "", /Run 2 km \(2026-11-21 06:00\)[\s\S]*move it to 7 pm/);
+});
+
+test("\"put that in my planner\" makes tasks from the page Rangan just made, not from the last change asked for", async () => {
+  const reading = JSON.stringify({ subject: "running 5 km", search: "running 5 km", names: ["running"], terms: ["pace"], actions: ["task"], answer: "direct" });
+  const { deps, sent, quick } = readingDeps({ reading, answer: JSON.stringify({ tasks: [{ title: "Easy 2 km run", due: null }, { title: "Rest day", due: null }] }) });
+  const made = { kind: "page" as const, title: "5 km Running Plan", markdown: "# 5 km Running Plan\n\n## Week 1\n\nMonday: easy 2 km run. Tuesday: rest day.\n\n## Stretching\n\nHamstrings, calves." };
+  const result = await createRanganService(deps).ask("u1", {
+    question: "put that in my planner for this week",
+    made,
+    history: [{ role: "user", content: "add a short stretching routine section to it" }, { role: "assistant", content: "Page draft: 5 km Running Plan" }],
+  });
+  assert.equal(result.kind, "task");
+  assert.match(quick[0][1].content, /put it in, add it to or turn it into the planner/);
+  assert.match(sent[0].at(-1)?.content ?? "", /What Rangan just made \(a page, "5 km Running Plan"\)[\s\S]*Monday: easy 2 km run/);
+});
+
+test("\"push the last one to saturday\" changes the drafted tasks even when the reading misses it", async () => {
+  const { deps } = readingDeps({ reading: new Error("busy"), answer: JSON.stringify({ tasks: [{ title: "Run 2 km", due: null }] }) });
+  const result = await createRanganService(deps).ask("u1", { question: "push the last one to saturday", made: { kind: "tasks", tasks: [{ title: "Run 2 km", day: "2026-11-21" }], saved: false } });
+  assert.ok(result.kind === "task" && result.revised === true);
+});
+
+// --- When something like it already exists ----------------------------------------
+
+const WATER_PAGE_READING = JSON.stringify({ subject: "the water cycle", search: "water cycle", names: ["water cycle"], terms: ["evaporation"], actions: ["page"], answer: "direct" });
+
+test("a new page on a subject the student already has a page on still comes, naming the old page", async () => {
+  const { deps } = readingDeps({ reading: WATER_PAGE_READING, answer: "# The Water Cycle\n\n## Evaporation\n\nThe sun heats water." });
+  const looked: string[][] = [];
+  deps.findTitled = async (_userId, kind, words) => {
+    looked.push(words);
+    return kind === "page" ? [{ id: "old", title: "Water cycle notes" }, { id: "open", title: "The water cycle" }, { id: "x", title: "Carbon cycle" }] : [];
+  };
+  const result = await createRanganService(deps).ask("u1", { question: "make a page on the water cycle", page: { ref: "note:open", title: "The water cycle", blocks: [] } });
+  assert.equal(result.kind, "page");
+  assert.deepEqual(result.kind === "page" ? result.existing : null, [{ noteId: "old", title: "Water cycle notes" }], "the open page is not offered back");
+  assert.ok(looked[0].includes("water") && looked[0].includes("cycle"));
+});
+
+test("no matching page, or a failed lookup, leaves the draft as it is", async () => {
+  const { deps } = readingDeps({ reading: WATER_PAGE_READING, answer: "# The Water Cycle\n\n## Evaporation\n\nThe sun heats water." });
+  deps.findTitled = async () => {
+    throw new Error("db down");
+  };
+  const result = await createRanganService(deps).ask("u1", { question: "make a page on the water cycle" });
+  assert.ok(result.kind === "page" && result.existing === undefined);
+});
+
+test("a task already in the planner is marked, so it isn't added twice", async () => {
+  const reading = JSON.stringify({ subject: "chemistry", search: "chemistry", names: ["chemistry"], terms: [], actions: ["task"], answer: "direct" });
+  const { deps } = readingDeps({ reading, answer: JSON.stringify({ tasks: [{ title: "Revise chemistry chapter 4", day: "2026-11-21", time: null }, { title: "Solve 10 problems", day: "2026-11-21", time: null }] }) });
+  deps.openTasks = async () => [{ id: "t1", title: "revise Chemistry chapter 4", day: "2026-11-22", time: "18:00" }];
+  const result = await createRanganService(deps).ask("u1", { question: "add revise chemistry chapter 4 and solve 10 problems tomorrow", clock: { today: "2026-11-20", time: "21:00", timeZone: "Asia/Kolkata" } });
+  assert.ok(result.kind === "task");
+  assert.deepEqual(result.tasks[0].already, { id: "t1", day: "2026-11-22", time: "18:00" });
+  assert.equal(result.tasks[1].already, undefined);
+});
+
+test("changing tasks already in the planner updates those tasks instead of adding copies", async () => {
+  const { deps } = readingDeps({ reading: MADE_EDIT_READING, answer: JSON.stringify({ tasks: [{ title: "Run 2 km", day: "2026-11-21", time: "07:00" }, { title: "Stretch", day: "2026-11-21", time: "07:00" }] }) });
+  deps.openTasks = async () => [
+    { id: "p1", title: "Run 2 km", day: "2026-11-21", time: "06:00" },
+    { id: "p2", title: "Stretch", day: "2026-11-21", time: "06:00" },
+  ];
+  const result = await createRanganService(deps).ask("u1", {
+    question: "move them to 7 am",
+    made: { kind: "tasks", tasks: [{ title: "Run 2 km", day: "2026-11-21", time: "06:00", id: "p1" }, { title: "Stretch", day: "2026-11-21", time: "06:00", id: "p2" }], saved: true },
+  });
+  assert.ok(result.kind === "task");
+  assert.deepEqual(result.tasks.map((task) => [task.updates, task.already]), [["p1", undefined], ["p2", undefined]], "matched to the planner tasks, not marked as repeats of themselves");
+});
+
+test("a change to a saved page that was since deleted redoes it as a draft instead of opening nothing", async () => {
+  const { deps } = readingDeps({ reading: MADE_EDIT_READING, answer: "# The Water Cycle\n\n## Evaporation\n\nThe sun heats water.\n\n## Quiz\n\n1. What heats the water?" });
+  deps.ownsPage = async () => false;
+  const result = await createRanganService(deps).ask("u1", { question: "add a quiz to it", made: { ...DRAFT_PAGE, noteId: "gone" } });
+  assert.ok(result.kind === "page" && result.revised === true);
+});
+
+test("with a page open, \"move it to 7 am\" still changes the task Rangan just made, not the page", async () => {
+  const { deps } = readingDeps({ reading: MADE_EDIT_READING, answer: JSON.stringify({ tasks: [{ title: "Revise chemistry", day: "2026-11-21", time: "07:00" }] }) });
+  const result = await createRanganService(deps).ask("u1", {
+    question: "move it to 7 am",
+    page: { ref: "note:open", title: "Valid Anagram", blocks: [{ id: "b1", type: "paragraph", text: "Strings", locked: false }] },
+    made: { kind: "tasks", tasks: [{ title: "Revise chemistry", day: "2026-11-21", id: "p1" }], saved: true },
+  });
+  assert.ok(result.kind === "task");
+  assert.equal(result.tasks[0].updates, "p1");
+});
+
+test("with a page open, a change that doesn't name another kind goes to the open page", async () => {
+  const { deps, sent } = readingDeps({ reading: MADE_EDIT_READING, answer: "not a plan" });
+  await createRanganService(deps)
+    .ask("u1", {
+      question: "add a quiz",
+      page: { ref: "note:open", title: "Valid Anagram", blocks: [{ id: "b1", type: "paragraph", text: "Strings", locked: false }] },
+      made: { kind: "board", title: "fs map", outline: ["Reading"] },
+    })
+    .catch(() => null);
+  assert.ok(!sent.some((messages) => messages.some((message) => message.content.includes("Redo the board"))), "the board was not redone");
+});
+
+test("new drafts are matched to the tasks they change by position, or by title when the list changed length", () => {
+  const draft = (title: string) => ({ title, day: "2026-11-21", time: null, priority: "medium" as const, category: "Study" as const, minutes: null, notes: null });
+  const updating = [{ id: "a", title: "Run 2 km" }, { id: "b", title: "Stretch" }];
+  assert.deepEqual(linkUpdates([draft("Run 3 km"), draft("Stretch")], updating).map((task) => task.updates), ["a", "b"]);
+  assert.deepEqual(linkUpdates([draft("Stretch")], updating).map((task) => task.updates), ["b"]);
+  assert.deepEqual(linkUpdates([draft("Stretch"), draft("Run 2 km"), draft("Drink water")], updating).map((task) => task.updates), ["b", "a", undefined]);
+});
+
+test("Rangan's latest reply is given whole to the page writer, so \"make a page on that\" has all of it", async () => {
+  const reading = JSON.stringify({ subject: "running 5 km", search: "running 5 km", names: ["running"], terms: ["pace"], actions: ["page"], answer: "direct" });
+  const long = `Week 1: ${"easy runs and walks. ".repeat(80)}Week 4: race day.`;
+  const { deps, sent } = readingDeps({ reading, answer: "# Running 5 km\n\n## Week 1\n\nEasy runs." });
+  await createRanganService(deps).ask("u1", { question: "make a page on that", history: [{ role: "user", content: "make a plan to run 5 km daily" }, { role: "assistant", content: long }] });
+  assert.match(sent[0].at(-1)?.content ?? "", /Week 4: race day\./);
 });
 
 test("if the reading fails, the message is searched as before", async () => {

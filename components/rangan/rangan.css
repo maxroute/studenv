@@ -832,6 +832,60 @@ body:has(.note-keyboard-bar) .rangan-fab {
   line-height: 1.4;
 }
 
+.rangan-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rangan-foot .rangan-privacy {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.rangan-model {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--border2);
+  border-radius: 999px;
+  color: var(--muted2);
+  font-size: 11px;
+}
+
+.rangan-foot .rangan-privacy {
+  margin-top: 8px;
+}
+
+.rangan-model select {
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.rangan-model select:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.rangan-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .rangan-quote {
   margin: 0 0 6px;
   max-height: 7.5em;
@@ -1033,6 +1087,23 @@ body:has(.note-keyboard-bar) .rangan-fab {
 .rangan-task-when {
   color: var(--muted);
   font-size: 12px;
+}
+
+.rangan-task-already {
+  display: block;
+  margin-top: 2px;
+  color: #d97706;
+  font-size: 12px;
+}
+
+.rangan-existing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
 }
 
 .rangan-task-row.editing {
@@ -1591,4 +1662,55 @@ body:has(.note-keyboard-bar) .rangan-fab {
   .rangan-voice-bar .rangan-voice-label {
     flex: 1;
   }
+}
+
+.rangan-tip {
+  margin: 0 2px 6px;
+  color: var(--amber);
+  font-size: 12px;
+}
+
+.rangan-commands {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+  margin-bottom: 6px;
+  padding: 4px;
+  border: 1px solid var(--border2);
+  border-radius: 12px;
+  background: var(--surface2);
+}
+
+.rangan-command {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rangan-command:first-child,
+.rangan-command:hover,
+.rangan-command:focus-visible {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.rangan-command-name {
+  min-width: 92px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  color: var(--amber);
+}
+
+.rangan-command-label {
+  color: var(--muted2);
+  font-size: 13px;
 }
