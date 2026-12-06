@@ -8,12 +8,13 @@ import toast from "react-hot-toast";
 import { 
   User, Mail, KeyRound, Palette, Bell, Shield, 
   Keyboard, Database, CreditCard, Loader2, 
-  BrainCircuit, Timer, AlertTriangle, ChevronDown, ChevronRight
+  BrainCircuit, Timer, AlertTriangle, ChevronDown, ChevronRight, CalendarDays
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/config/site";
 import { apiFetcher } from "@/lib/client/fetcher";
+import { CalendarFeedSection } from "@/components/settings/calendar-feed-section";
 import { askText } from "@/components/notes/note-dialogs";
 import "@/components/notes/note-dialogs.css";
 
@@ -57,6 +58,7 @@ const SECTIONS = [
   { id: "privacy", label: "Privacy", icon: Shield },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard },
   { id: "data", label: "Data & Import", icon: Database },
+  { id: "calendar", label: "Calendar", icon: CalendarDays },
   { id: "billing", label: "Billing", icon: CreditCard },
   { id: "shelf", label: "Shelf", icon: BrainCircuit },
   { id: "focus", label: "Focus Mode", icon: Timer },
@@ -654,6 +656,7 @@ export function SettingsPage() {
       case "privacy": return <PrivacySection />;
       case "shortcuts": return <ShortcutsSection />;
       case "data": return <DataSection />;
+      case "calendar": return <CalendarFeedSection />;
       case "billing": return <BillingSection />;
       case "shelf": return <ShelfSection />;
       case "focus": return <FocusSection />;

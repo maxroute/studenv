@@ -55,6 +55,8 @@ model User {
   twoFactorSecret     String?
   twoFactorEnabled    Boolean      @default(false)
   refreshTokenHash    String?
+  /// SHA-256 of the secret in the user's private calendar feed link; null when off.
+  calendarFeedTokenHash String?    @unique
   accounts            Account[]
   sessions            Session[]
   items               Item[]

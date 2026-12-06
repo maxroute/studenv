@@ -82,10 +82,10 @@
     }
   }
 
-  /** Links that may be handed to the system browser or mail app. */
+  /** Links that may be handed to the system browser, mail app or calendar app. */
   function canOpenOutside(url) {
     try {
-      return ["https:", "http:", "mailto:"].includes(new URL(url).protocol);
+      return ["https:", "http:", "mailto:", "webcal:"].includes(new URL(url).protocol);
     } catch {
       return false;
     }
