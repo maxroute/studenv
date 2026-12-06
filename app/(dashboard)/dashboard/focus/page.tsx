@@ -133,6 +133,14 @@ const DEFAULT_DURATIONS: Record<SessionType, number> = {
 const FOCUS_PRESETS = [20, 25, 45, 60];
 const SHORT_BREAK_PRESETS = [5, 10, 15];
 const LONG_BREAK_PRESETS = [10, 15, 20];
+/** Longest custom session, in minutes. */
+const MAX_CUSTOM_MINUTES = 240;
+
+/** How big the timer is in Zen mode; remembered on this device. */
+const ZEN_TIMER_SIZES = ["s", "m", "l", "xl", "xxl"] as const;
+type ZenTimerSize = (typeof ZEN_TIMER_SIZES)[number];
+const ZEN_TIMER_SIZE_KEY = "studenv-zen-timer-size";
+const isZenTimerSize = (value: string | null): value is ZenTimerSize => ZEN_TIMER_SIZES.some((size) => size === value);
 const AMBIENT_TRACKS: AmbientTrack[] = ["Rain", "White Noise"];
 const MAX_CUSTOM_AMBIENT_BYTES = 15_000_000;
 
@@ -251,6 +259,8 @@ export default function FocusPage() {
   const [customAmbientName, setCustomAmbientName] = useState("");
   const [activeTab, setActiveTab] = useState<"session" | "sounds" | "stats">("session");
   const { zen: isZenMode, toggle: toggleZenMode } = useZenMode();
+  const [zenTimerSize, setZenTimerSize] = useState<ZenTimerSize>("l");
+  const [customMinutes, setCustomMinutes] = useState("");
   const [sidePanelOpen, setSidePanelOpen] = useState(false);
   const autoStartBreaks = useFocusStore((s) => s.autoStartBreaks);
   const setAutoStartBreaks = useFocusStore((s) => s.setAutoStartBreaks);
@@ -521,6 +531,24 @@ export default function FocusPage() {
     }
   }
 
+  useEffect(() => {
+    const saved = window.localStorage.getItem(ZEN_TIMER_SIZE_KEY);
+    if (isZenTimerSize(saved)) setZenTimerSize(saved);
+  }, []);
+
+  function chooseZenTimerSize(size: ZenTimerSize) {
+    setZenTimerSize(size);
+    window.localStorage.setItem(ZEN_TIMER_SIZE_KEY, size);
+  }
+
+  /** A length the student typed: whole minutes from 1 to MAX_CUSTOM_MINUTES. */
+  function applyCustomMinutes() {
+    const minutes = Math.round(Number(customMinutes));
+    setCustomMinutes("");
+    if (!Number.isFinite(minutes) || minutes < 1) return;
+    updateDuration(selectedType, Math.min(minutes, MAX_CUSTOM_MINUTES));
+  }
+
   function updateDuration(type: SessionType, minutes: number) {
     stopEndAlert(endAlertCleanupRef);
     useFocusStore.getState().setDuration(type, minutes);
@@ -744,7 +772,7 @@ export default function FocusPage() {
           <div 
             className={`focus-timer-ring relative mb-8 h-[240px] w-[240px] transition-all duration-500 ${
               isActive ? `timer-active-${selectedType}` : ""
-            }`}
+            }${isZenMode ? ` zen-size-${zenTimerSize}` : ""}`}
           >
             <svg viewBox="0 0 220 220" className="h-full w-full -rotate-90">
               <circle
@@ -812,6 +840,7 @@ export default function FocusPage() {
               <SkipForward className="h-4 w-4" />
             </button>
           </div>
+
 
           {/* Minimal Current Goal Info below Controls - Zen or Active */}
           {(sessionGoal || goal) && selectedType === "focus" && (
@@ -1021,6 +1050,54 @@ export default function FocusPage() {
                     </div>
                   </div>
                 )}
+
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    applyCustomMinutes();
+                  }}
+                >
+                  <label className="flex flex-1 items-center gap-2 rounded-[8px] border border-white/[0.06] bg-[#1b1b16]/80 px-3 py-2 text-[12px] text-[#9c9788] focus-within:border-white/[0.18]">
+                    <span>Custom</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={MAX_CUSTOM_MINUTES}
+                      placeholder={String(durations[selectedType])}
+                      value={customMinutes}
+                      onChange={(event) => setCustomMinutes(event.target.value)}
+                      onBlur={applyCustomMinutes}
+                      className="w-full min-w-0 bg-transparent text-right text-[#e4dfcf] outline-none"
+                      aria-label={`Custom ${SESSION_LABELS[selectedType].toLowerCase()} length in minutes`}
+                    />
+                    <span>min</span>
+                  </label>
+                </form>
+
+                <div className="space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.09em] text-[#5c5a52]">
+                    Zen timer size
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="Zen timer size">
+                    {ZEN_TIMER_SIZES.map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        onClick={() => chooseZenTimerSize(size)}
+                        aria-pressed={zenTimerSize === size}
+                        className={`rounded-[8px] border px-1 py-2 text-[11.5px] font-semibold uppercase transition-all duration-300 ${
+                          zenTimerSize === size
+                            ? MODE_COLORS.focus.selectedPill
+                            : "border-white/[0.06] bg-[#1b1b16]/80 text-[#9c9788] hover:border-white/[0.12] hover:text-[#e4dfcf]"
+                        }`}
+                      >
+                        {size}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 {/* Focus Environment Switcher */}
                 <div className="space-y-2">

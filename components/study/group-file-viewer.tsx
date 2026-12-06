@@ -7,6 +7,8 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+// Its styles live with the groups; loaded here so the viewer also works from the Library.
+import "@/app/(dashboard)/dashboard/groups/study-groups.css";
 import { Download, X } from "lucide-react";
 import { groupFileDownloadUrl, previewKind, type PreviewKind } from "@/lib/study-groups/file-delivery";
 import { getClientPdfJs } from "@/lib/utils/pdf";

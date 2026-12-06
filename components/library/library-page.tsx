@@ -41,15 +41,31 @@ const FILE_FILTERS = [
   { key: "image", label: "Images" },
 ] as const;
 
+function UsedInChip({ use }: { use: LibraryFile["usedIn"][number] }) {
+  return (
+    <Link className="library-chip" href={use.type === "page" ? `/notes/${use.id}` : `/workspaces/${use.id}`} title={use.title}>
+      <span aria-hidden="true">{use.type === "page" ? "✎" : "⬚"}</span> <span className="library-chip-label">{use.title}</span>
+    </Link>
+  );
+}
+
+/** Where a file is used: the first place, and the rest behind "+N" so a row stays one line however many there are. */
 function UsedIn({ uses }: { uses: LibraryFile["usedIn"] }) {
   if (uses.length === 0) return <span className="library-muted">Not used yet</span>;
+  const [first, ...rest] = uses;
   return (
     <span className="library-chips">
-      {uses.map((use) => (
-        <Link key={`${use.type}:${use.id}`} className="library-chip" href={use.type === "page" ? `/notes/${use.id}` : `/workspaces/${use.id}`}>
-          <span aria-hidden="true">{use.type === "page" ? "✎" : "⬚"}</span> {use.title}
-        </Link>
-      ))}
+      <UsedInChip use={first} />
+      {rest.length > 0 ? (
+        <details className="library-more">
+          <summary className="library-chip" aria-label={`Used in ${rest.length} more`}>+{rest.length}</summary>
+          <span className="library-more-list">
+            {rest.map((use) => (
+              <UsedInChip key={`${use.type}:${use.id}`} use={use} />
+            ))}
+          </span>
+        </details>
+      ) : null}
     </span>
   );
 }

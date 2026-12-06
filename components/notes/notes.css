@@ -12,9 +12,9 @@
 /* /notes: every page, as a tree, in the content area */
 
 .notes-index {
-  max-width: 760px;
+  max-width: 1160px;
   margin: 0 auto;
-  padding: 28px 32px 80px;
+  padding: 28px clamp(20px, 4vw, 48px) 80px;
 }
 
 .notes-index-head {
@@ -274,9 +274,9 @@
 /* Note view */
 
 .note-view {
-  max-width: 820px;
+  max-width: 1160px;
   margin: 0 auto;
-  padding: 20px 32px 120px;
+  padding: 20px clamp(20px, 4vw, 48px) 120px;
 }
 
 .note-topline {
