@@ -82,6 +82,7 @@ test("other sites are not the app, and only web or mail links open outside", () 
   assert.equal(logic.sameOrigin("http://localhost:3000.example.test/", "http://localhost:3000"), false);
   assert.equal(logic.sameOrigin("not a url", "http://localhost:3000"), false);
   assert.equal(logic.canOpenOutside("https://example.test"), true);
+  assert.equal(logic.canOpenOutside("webcal://example.test/api/calendar/feed/abc"), true);
   assert.equal(logic.canOpenOutside("file:///etc/hosts"), false);
   assert.equal(logic.canOpenOutside("javascript:alert(1)"), false);
 });
