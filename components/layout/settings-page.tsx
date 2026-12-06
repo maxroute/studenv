@@ -7,16 +7,14 @@ import useSWR from "swr";
 import toast from "react-hot-toast";
 import { 
   User, Mail, KeyRound, Palette, Bell, Shield, 
-  Keyboard, Database, CreditCard, Loader2, 
-  BrainCircuit, Timer, AlertTriangle, ChevronDown, ChevronRight, CalendarDays
+  Keyboard, Cable, CreditCard, Loader2, 
+  BrainCircuit, Timer, AlertTriangle, ChevronDown, ChevronRight
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { siteConfig } from "@/config/site";
 import { apiFetcher } from "@/lib/client/fetcher";
-import { CalendarFeedSection } from "@/components/settings/calendar-feed-section";
-import { ObsidianImportSection } from "@/components/settings/obsidian-import-section";
-import { NotionImportSection } from "@/components/settings/notion-import-section";
+import { ConnectorsSection, isConnectorId, type ConnectorId } from "@/components/settings/connectors-section";
 import { askText } from "@/components/notes/note-dialogs";
 import "@/components/notes/note-dialogs.css";
 
@@ -59,14 +57,16 @@ const SECTIONS = [
   { id: "notifications", label: "Notifications", icon: Bell },
   { id: "privacy", label: "Privacy", icon: Shield },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard },
-  { id: "data", label: "Data & Import", icon: Database },
-  { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "connectors", label: "Connectors", icon: Cable },
   { id: "billing", label: "Billing", icon: CreditCard },
   { id: "shelf", label: "Shelf", icon: BrainCircuit },
   { id: "focus", label: "Focus Mode", icon: Timer },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
+
+/** Sections that moved into Connectors, so old links still land in the right place. */
+const MOVED: Record<string, ConnectorId | null> = { data: null, calendar: "calendar-feed" };
 
 type SettingsSelectOption = {
   label: string;
@@ -464,26 +464,6 @@ function ShortcutsSection() {
   );
 }
 
-function DataSection() {
-  return (
-    <>
-      <section className="panel settings-panel">
-        <div className="panel-head">
-          <h2>Data & Import</h2>
-          <p>Bring in what you already have and keep export options ready.</p>
-        </div>
-        <div className="panel-actions settings-action-row">
-          <Button variant="ghost">Import Pocket</Button>
-          <Button variant="ghost">Import Instapaper</Button>
-          <Button>Export JSON</Button>
-        </div>
-      </section>
-      <ObsidianImportSection />
-      <NotionImportSection />
-    </>
-  );
-}
-
 function BillingSection() {
   return (
     <section className="panel settings-panel">
@@ -564,7 +544,11 @@ function FocusSection() {
 export function SettingsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const currentSection = (searchParams.get("section") as SectionId) || "account";
+  const requested = searchParams.get("section") ?? "account";
+  const moved = Object.hasOwn(MOVED, requested);
+  const currentSection = (moved ? "connectors" : requested) as SectionId;
+  const connectorParam = searchParams.get("connector");
+  const openConnector: ConnectorId | null = isConnectorId(connectorParam) ? connectorParam : moved ? MOVED[requested] : null;
   const sectionPickerRef = useRef<HTMLDivElement>(null);
   const [sectionPickerOpen, setSectionPickerOpen] = useState(false);
 
@@ -606,8 +590,17 @@ export function SettingsPage() {
   const setSection = (id: SectionId) => {
     const params = new URLSearchParams(searchParams);
     params.set("section", id);
+    params.delete("connector");
     router.push(`/settings?${params.toString()}`);
     setSectionPickerOpen(false);
+  };
+
+  const setConnector = (id: ConnectorId | null) => {
+    const params = new URLSearchParams(searchParams);
+    params.set("section", "connectors");
+    if (id) params.set("connector", id);
+    else params.delete("connector");
+    router.push(`/settings?${params.toString()}`);
   };
 
   useEffect(() => {
@@ -661,8 +654,7 @@ export function SettingsPage() {
       case "notifications": return <NotificationsSection />;
       case "privacy": return <PrivacySection />;
       case "shortcuts": return <ShortcutsSection />;
-      case "data": return <DataSection />;
-      case "calendar": return <CalendarFeedSection />;
+      case "connectors": return <ConnectorsSection open={openConnector} onOpen={setConnector} />;
       case "billing": return <BillingSection />;
       case "shelf": return <ShelfSection />;
       case "focus": return <FocusSection />;
