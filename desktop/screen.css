@@ -1,0 +1,30 @@
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #050505;
+  color: #eee9dc;
+  font: 14px/1.6 -apple-system, "Segoe UI", sans-serif;
+  text-align: center;
+}
+h1 { font-size: 20px; margin: 14px 0 6px; }
+p { color: #9b9588; margin: 12px 0 20px; }
+a {
+  display: inline-block;
+  padding: 10px 22px;
+  border-radius: 9px;
+  background: #ffd814;
+  color: #050505;
+  font-weight: 600;
+  text-decoration: none;
+}
+.offline,
+body[data-state="offline"] .loading { display: none; }
+body[data-state="offline"] .offline { display: block; }
+/* While loading, the window stays plain black, like the first frame of the
+   website's opening intro, so one runs into the other. Only a slow load says
+   that something is happening. The logo is for the offline screen. */
+body[data-state="loading"] img { display: none; }
+body[data-state="loading"] .loading { opacity: 0; animation: appear 0.4s ease 6s forwards; }
+@keyframes appear { to { opacity: 1; } }
