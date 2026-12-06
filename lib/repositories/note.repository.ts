@@ -44,6 +44,16 @@ export function findByItemId(ownerId: string, itemId: string, db: Db = prisma) {
   return db.note.findFirst({ where: { itemId, ownerId }, select: noteDetailSelect });
 }
 
+/** The Shelf item of each of these notes (null for a nested page). */
+export function findItemIds(ownerId: string, ids: readonly string[], db: Db = prisma) {
+  return db.note.findMany({ where: { ownerId, id: { in: [...ids] } }, select: { id: true, itemId: true } });
+}
+
+/** Who owns each of these note ids, trashed notes included. */
+export function findOwnersByIds(ids: readonly string[], db: Db = prisma) {
+  return db.note.findMany({ where: { id: { in: [...ids] } }, select: { id: true, ownerId: true } });
+}
+
 export function findForUpdate(ownerId: string, id: string, db: Db) {
   return db.note.findFirst({
     where: { id, ownerId, deletedAt: null },
@@ -167,7 +177,7 @@ export function findRevision(ownerId: string, noteId: string, revisionId: string
 
 // ── Shelf entry ────────────────────────────────────────────────────────────
 
-export function countItems(ownerId: string, db: Db) {
+export function countItems(ownerId: string, db: Db = prisma) {
   return db.item.count({ where: { userId: ownerId } });
 }
 

@@ -30,7 +30,34 @@ export const moveNoteSchema = z
   })
   .strict();
 
+/** One request of an import (Obsidian): pages in order, parents first, with planned ids. */
+export const importNotePagesSchema = z
+  .object({
+    pages: z
+      .array(
+        z
+          .object({
+            id: z.string().uuid(),
+            parentId: z.string().uuid().nullable(),
+            title: z.string().max(2000),
+            doc: z.unknown(),
+            /** Collections the page's Shelf item goes in. */
+            collectionIds: z.array(z.string().uuid()).max(5).default([]),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+    /** Collections this batch's pages go in that may not exist yet. */
+    collections: z
+      .array(z.object({ id: z.string().uuid(), title: z.string().trim().min(1).max(160) }).strict())
+      .max(500)
+      .default([]),
+  })
+  .strict();
+
 export type CreateNoteInput = z.infer<typeof createNoteSchema>;
+export type ImportNotePagesInput = z.infer<typeof importNotePagesSchema>;
 export type SaveNoteInput = z.infer<typeof saveNoteSchema>;
 export type MoveNoteInput = z.infer<typeof moveNoteSchema>;
 

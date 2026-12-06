@@ -200,3 +200,30 @@ export async function remove(id: string, userId: string) {
   await assertOwnership("collection", id, userId);
   await prisma.collection.delete({ where: { id } });
 }
+
+type Db = Prisma.TransactionClient | ReturnType<typeof getPrismaClient>;
+
+/** Who owns each of these collection ids. */
+export function findOwnersByIds(ids: readonly string[], db: Db = getPrismaClient()) {
+  return db.collection.findMany({ where: { id: { in: [...ids] } }, select: { id: true, userId: true } });
+}
+
+/**
+ * Imports (Obsidian): creates the collections an import planned, with their
+ * planned ids, and puts the imported items in them. Ones that already exist
+ * are left as they are, so a batch sent again changes nothing.
+ */
+export async function addImportedItems(
+  userId: string,
+  collections: readonly { id: string; title: string }[],
+  links: readonly { collectionId: string; itemId: string }[],
+) {
+  const prisma = getPrismaClient();
+  await prisma.$transaction([
+    prisma.collection.createMany({
+      data: collections.map((collection) => ({ id: collection.id, userId, title: collection.title })),
+      skipDuplicates: true,
+    }),
+    prisma.collectionItem.createMany({ data: [...links], skipDuplicates: true }),
+  ]);
+}
