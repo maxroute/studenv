@@ -2,16 +2,17 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import dynamic from "next/dynamic";
 import useSWR from "swr";
 import toast from "react-hot-toast";
-import { BookOpen, ChevronDown, ChevronRight, FileText, FileUp, HardDrive, Image as ImageIcon, LayoutGrid, Link2, List, Music, PlaySquare, Plus, Search, Star } from "lucide-react";
+import { BookOpen, Check, ChevronDown, ChevronRight, FileText, FileUp, HardDrive, Image as ImageIcon, LayoutGrid, Link2, List, ListChecks, Music, PlaySquare, Plus, Search, Star, Trash2 } from "lucide-react";
 import { CreateCollectionModal } from "@/components/collections/create-collection-modal";
 import { FilterField, FilterPopover } from "@/components/ui/filter-popover";
 import { PageLoader } from "@/components/ui/page-loader";
 import { useShellStore } from "@/components/shell/shell-store";
-import { PageMenu } from "./page-menu";
+import { askConfirm } from "@/components/notes/note-dialogs";
+import { PageMenu, send } from "./page-menu";
 import { useOpenPages } from "./use-open-pages";
 import { itemPdfAssetId } from "@/lib/client/pdf-asset";
 import { usePlaybackStore } from "@/hooks/usePlaybackStore";
@@ -20,6 +21,7 @@ import { useCollections } from "@/hooks/useCollections";
 import { useItems } from "@/hooks/useItems";
 import { useSearch } from "@/hooks/useSearch";
 import { filterEntries, libraryEntries, subPageEntries, treeRows, type FileKind, type LibraryEntry, type LibraryKind, type LibraryTab } from "@/lib/client/library-entries";
+import { trashLabel, trashSelection } from "@/lib/client/library-trash";
 import { openItemPage } from "@/lib/client/open-item-page";
 import type { MovablePage } from "@/lib/client/page-move";
 import { buildItemUpdatePayload } from "@/lib/utils/item-patch";
@@ -92,6 +94,13 @@ export function LibraryScreen() {
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [viewing, setViewing] = useState<ViewableFile | null>(null);
   const [readingPdf, setReadingPdf] = useState<{ assetId: string; title: string } | null>(null);
+  // Choosing pages to delete together: rows get a checkbox, and a tap ticks instead of opening.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const stopSelecting = useCallback(() => {
+    setSelecting(false);
+    setSelected(new Set());
+  }, []);
 
   const nav = filters.nav ?? "all";
   const collectionId = nav.startsWith("collection:") ? nav.slice("collection:".length) : null;
@@ -130,6 +139,7 @@ export function LibraryScreen() {
   }, [requestedTab, setNav]);
 
   function chooseTab(entry: (typeof TABS)[number]) {
+    stopSelecting();
     setNav(entry.nav);
     window.history.replaceState(null, "", entry.key === "all" ? "/shelf" : `/shelf?tab=${entry.key}`);
   }
@@ -221,6 +231,90 @@ export function LibraryScreen() {
     void mutate();
     void files.mutate();
   };
+
+  /**
+   * Moves pages to the trash with the pages inside them. They leave the lists
+   * at once; the server is asked in one request, and the lists are refreshed
+   * behind it. If it fails they come back with the reason.
+   */
+  async function trashPages(noteIds: string[], title: string | null) {
+    const { roots, removed, inside } = trashSelection(pages.data ?? [], noteIds);
+    if (roots.length === 0) return;
+    const itemIds = new Set(entries.flatMap((entry) => (entry.noteId && entry.itemId && removed.has(entry.noteId) ? [entry.itemId] : [])));
+    // What leaves the lists, so Undo can put it straight back.
+    const gonePages = (pages.data ?? []).filter((page) => removed.has(page.id));
+    const goneItems = items.filter((item) => itemIds.has(item.id));
+    void pages.mutate((current) => current?.filter((page) => !removed.has(page.id)), { revalidate: false });
+    void mutate((current) => current?.filter((item) => !itemIds.has(item.id)), { revalidate: false });
+    try {
+      await send("/api/notes/trash", "POST", { ids: roots });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The pages could not be deleted.");
+      reload();
+      return;
+    }
+    reload();
+    const what = trashLabel(noteIds.length, title);
+    toast((message) => (
+      <span className={styles.toast}>
+        Moved {what}
+        {inside > 0 ? ` and ${inside === 1 ? "the page" : `the ${inside} pages`} inside` : ""} to the trash.
+        <button
+          type="button"
+          onClick={() => {
+            toast.dismiss(message.id);
+            void pages.mutate((current) => [...(current ?? []).filter((page) => !removed.has(page.id)), ...gonePages], { revalidate: false });
+            void mutate((current) => [...goneItems, ...(current ?? []).filter((item) => !itemIds.has(item.id))], { revalidate: false });
+            void send("/api/notes/restore", "POST", { ids: roots }).then(reload, () => {
+              toast.error("The pages could not be restored.");
+              reload();
+            });
+          }}
+        >
+          Undo
+        </button>
+      </span>
+    ), { duration: 8000 });
+  }
+
+  const selectable = useMemo(() => rows.flatMap(({ entry }) => (entry.kind === "page" && entry.noteId ? [entry.noteId] : [])), [rows]);
+  const allSelected = selectable.length > 0 && selectable.every((id) => selected.has(id));
+
+  function toggleSelected(noteId: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(noteId)) next.delete(noteId);
+      else next.add(noteId);
+      return next;
+    });
+  }
+
+  async function deleteSelected() {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    const { removed } = trashSelection(pages.data ?? [], ids);
+    const extra = removed.size - ids.filter((id) => removed.has(id)).length;
+    const sure = await askConfirm({
+      title: `Move ${trashLabel(ids.length, null)} to the trash?`,
+      message: `${extra > 0 ? `${extra === 1 ? "1 page" : `${extra} pages`} inside ${ids.length === 1 ? "it" : "them"} will go too. ` : ""}You can undo this right after.`,
+      confirmText: "Move to trash",
+      danger: true,
+    });
+    if (!sure) return;
+    stopSelecting();
+    await trashPages(ids, null);
+  }
+
+  // Escape leaves selecting.
+  useEffect(() => {
+    if (!selecting) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") stopSelecting();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selecting, stopSelecting]);
+
   const narrowed = Boolean(query || filters.tag || status || collectionId || tab !== "all");
 
   return (
@@ -327,6 +421,15 @@ export function LibraryScreen() {
               <Link href="/library/files">Where files are used</Link>
             </div>
           </FilterPopover>
+          <button
+            type="button"
+            className={`${styles.select}${selecting ? ` ${styles.on}` : ""}`}
+            aria-pressed={selecting}
+            onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+          >
+            <ListChecks size={15} aria-hidden="true" />
+            <span className={styles.selectText}>{selecting ? "Done" : "Select"}</span>
+          </button>
           <div className={styles.view} role="group" aria-label="Layout">
             <button type="button" aria-label="List" aria-pressed={!grid} className={!grid ? styles.on : undefined} onClick={() => setFilter("view", "list")}>
               <List size={15} aria-hidden="true" />
@@ -372,8 +475,26 @@ export function LibraryScreen() {
               const kind = KINDS[entry.kind];
               const Icon = kind.icon;
               const inside = `${entry.subPages} sub-page${entry.subPages === 1 ? "" : "s"}`;
+              const pick = selecting && entry.kind === "page" && entry.noteId ? entry.noteId : null;
+              const picked = pick !== null && selected.has(pick);
               return (
-                <li key={entry.key} style={{ "--depth": depth } as CSSProperties}>
+                <li key={entry.key} style={{ "--depth": depth } as CSSProperties} className={picked ? styles.picked : undefined}>
+                  {selecting ? (
+                    pick ? (
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={picked}
+                        aria-label={`Select ${entry.title}`}
+                        className={styles.check}
+                        onClick={() => toggleSelected(pick)}
+                      >
+                        <span aria-hidden="true">{picked ? <Check size={13} strokeWidth={3} /> : null}</span>
+                      </button>
+                    ) : (
+                      <span className={styles.checkGap} />
+                    )
+                  ) : null}
                   {asTree && !grid ? (
                     entry.subPages > 0 && entry.noteId ? (
                       <button
@@ -389,7 +510,15 @@ export function LibraryScreen() {
                       <span className={styles.twistGap} />
                     )
                   ) : null}
-                  <button type="button" className={styles.open} onClick={() => open(entry)}>
+                  <button
+                    type="button"
+                    className={styles.open}
+                    aria-disabled={selecting && !pick ? true : undefined}
+                    onClick={() => {
+                      if (!selecting) open(entry);
+                      else if (pick) toggleSelected(pick);
+                    }}
+                  >
                     <span className={`${styles.kind} ${styles[entry.kind]}`}>
                       <Icon size={12} aria-hidden="true" />
                       {kind.label}
@@ -425,6 +554,9 @@ export function LibraryScreen() {
                       resource={entry.kind !== "page"}
                       onChanged={reload}
                       onAdded={openPage}
+                      onDelete={() => {
+                        if (entry.noteId) void trashPages([entry.noteId], entry.title);
+                      }}
                     />
                   ) : (
                     <span className={styles.moreGap} />
@@ -448,6 +580,21 @@ export function LibraryScreen() {
           </ul>
         )}
       </div>
+
+      {selecting ? (
+        <div className={styles.selectBar} role="toolbar" aria-label="Selected pages">
+          <span role="status">{selected.size === 0 ? "Tick the pages to delete" : `${selected.size} selected`}</span>
+          <button type="button" onClick={() => setSelected(allSelected ? new Set() : new Set(selectable))} disabled={selectable.length === 0}>
+            {allSelected ? "Select none" : "Select all"}
+          </button>
+          <button type="button" className={styles.selectDelete} onClick={() => void deleteSelected()} disabled={selected.size === 0}>
+            <Trash2 size={14} aria-hidden="true" /> Delete
+          </button>
+          <button type="button" onClick={stopSelecting}>
+            Cancel
+          </button>
+        </div>
+      ) : null}
 
       <footer className={styles.footer}>
         <Link href="/library/storage">

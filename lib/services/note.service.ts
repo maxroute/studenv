@@ -371,6 +371,63 @@ export async function restoreNote(userId: string, id: string) {
   return getNote(userId, id);
 }
 
+/**
+ * Moves several notes to the trash with their sub-pages, in one transaction.
+ * Notes already in the trash, or not the user's, are skipped; it fails only
+ * when none is left. Returns the notes it trashed, for an undo.
+ */
+export async function deleteNotes(userId: string, ids: readonly string[], context?: RequestContext): Promise<{ ids: string[] }> {
+  const trashed = await noteRepository.transaction(async (tx) => {
+    const live = (await noteRepository.findManyForTrash(userId, [...new Set(ids)], tx)).filter((note) => !note.deletedAt);
+    if (live.length === 0) throw httpError("Note not found.", 404);
+    const roots = live.map((note) => note.id);
+    await noteRepository.setDeletedAt(userId, await noteRepository.subtreeIdsOfMany(userId, roots, tx), new Date(), tx);
+    return roots;
+  });
+  await auditLog({
+    userId,
+    action: "DELETE_NOTE",
+    resource: "note",
+    resourceId: trashed[0],
+    ipAddress: context?.ip,
+    userAgent: context?.userAgent,
+    metadata: { ids: trashed },
+  });
+  return { ids: trashed };
+}
+
+/**
+ * Brings several notes back from the trash with their sub-pages, in one
+ * transaction, as restoreNote does for one: trashed parents come back too,
+ * and a top-level note without a Shelf entry gets a new one.
+ */
+export async function restoreNotes(userId: string, ids: readonly string[]): Promise<{ ids: string[] }> {
+  return noteRepository.transaction(async (tx) => {
+    const roots = (await noteRepository.findManyForTrash(userId, [...new Set(ids)], tx)).filter((note) => note.deletedAt);
+    if (roots.length === 0) return { ids: [] };
+
+    // Trashed parents, level by level.
+    const restored = new Set(roots.map((note) => note.id));
+    let above = roots.flatMap((note) => (note.parentId && !restored.has(note.parentId) ? [note.parentId] : []));
+    while (above.length > 0) {
+      const parents = (await noteRepository.findManyForTrash(userId, above, tx)).filter((note) => note.deletedAt && !restored.has(note.id));
+      for (const parent of parents) restored.add(parent.id);
+      above = parents.flatMap((note) => (note.parentId && !restored.has(note.parentId) ? [note.parentId] : []));
+    }
+
+    const all = [...new Set([...restored, ...(await noteRepository.subtreeIdsOfMany(userId, roots.map((note) => note.id), tx))])];
+    await noteRepository.setDeletedAt(userId, all, null, tx);
+
+    const tops = (await noteRepository.findManyForTrash(userId, [...restored], tx)).filter((note) => !note.parentId && !note.itemId);
+    for (const top of tops) {
+      const plainText = (await noteRepository.plainTextOf(userId, top.id, tx)) ?? "";
+      const item = await noteRepository.createNoteItem(userId, top.title, noteExcerpt(plainText), tx);
+      await noteRepository.update(userId, top.id, { itemId: item.id }, tx);
+    }
+    return { ids: roots.map((note) => note.id) };
+  });
+}
+
 // ── Shelf entries (Item.type = note) ───────────────────────────────────────
 
 /**
