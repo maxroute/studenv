@@ -16,6 +16,7 @@ import { siteConfig } from "@/config/site";
 import { apiFetcher } from "@/lib/client/fetcher";
 import { CalendarFeedSection } from "@/components/settings/calendar-feed-section";
 import { ObsidianImportSection } from "@/components/settings/obsidian-import-section";
+import { NotionImportSection } from "@/components/settings/notion-import-section";
 import { askText } from "@/components/notes/note-dialogs";
 import "@/components/notes/note-dialogs.css";
 
@@ -478,6 +479,7 @@ function DataSection() {
         </div>
       </section>
       <ObsidianImportSection />
+      <NotionImportSection />
     </>
   );
 }
