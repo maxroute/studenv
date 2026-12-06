@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { RanganTurn } from "@/hooks/use-rangan-store";
-import { conversationHistory } from "./history";
+import { conversationHistory, lastMade } from "./history";
 
 const usage = { limit: 25, used: 1, remaining: 24, resetsAt: "2026-11-28T00:00:00.000Z" };
 const base = { provider: "groq-large" as const, usage, citations: [], support: { checked: true, removed: 0 } };
@@ -29,4 +29,31 @@ test("only the newest turns are sent, each cut to size", () => {
   assert.equal(history.length, 2);
   assert.ok(history.every((turn) => turn.content.length <= 20));
   assert.equal(history[0].role, "user");
+});
+
+test("the thing Rangan made last is what a follow-up changes: its text while a draft, its id once created", () => {
+  // The board came after the page, so "it" is the board, created as w1.
+  const board = lastMade(turns);
+  assert.equal(board?.turnId, "7");
+  assert.deepEqual(board?.made, { kind: "board", title: "fs map", outline: ["Reading (uses)", "  readFile", "Writing (uses)"], boardId: "w1" });
+  // Before the board, the page draft was the last thing made: its whole text goes along.
+  const page = lastMade(turns.slice(0, 4));
+  assert.deepEqual(page?.made, { kind: "page", title: "Node.js fs module", markdown: "# x" });
+});
+
+test("nothing counts as \"it\" once it is more than a few turns back", () => {
+  const later: RanganTurn[] = [...turns, ...Array.from({ length: 6 }, (_, index): RanganTurn => ({ id: `q${index}`, role: "user", content: "another question" }))];
+  assert.equal(lastMade(later), null);
+});
+
+test("a follow-up naming the page means the page, even after a board was made", () => {
+  assert.equal(lastMade(turns, "add a quiz to the page")?.turnId, "4");
+  assert.equal(lastMade(turns, "add a branch to the canvas")?.turnId, "7");
+  assert.equal(lastMade(turns, "make it shorter")?.turnId, "7", "without a kind, the latest thing");
+  assert.equal(lastMade(turns, "move the tasks to friday")?.turnId, "7", "no tasks were made, so the latest thing");
+});
+
+test("saved tasks carry their planner ids, so a change updates them", () => {
+  const task: RanganTurn = { id: "t", role: "task", saved: 1, ids: ["p1"], tasks: [{ title: "Run 2 km", day: "2026-11-21", time: "06:00", priority: "medium", category: "Personal", minutes: null, notes: null }] };
+  assert.deepEqual(lastMade([task])?.made, { kind: "tasks", tasks: [{ title: "Run 2 km", day: "2026-11-21", time: "06:00", id: "p1" }], saved: true });
 });

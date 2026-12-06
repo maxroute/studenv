@@ -14,6 +14,7 @@ import { applyPageOps } from "./page-ops-apply";
 import { describePageOp } from "@/lib/rangan/page-ops";
 import { PAGE_KIND_LABEL } from "@/lib/rangan/page";
 import { CreateBoardButton, MapOutline } from "./rangan-map-card";
+import { RanganExistingNote } from "@/components/rangan/rangan-existing";
 
 /**
  * The Markdown as a preview shows it: citation marks dropped (the sources are
@@ -101,6 +102,9 @@ export function RanganPageDraftCard({ turn, onBoard, onNavigate }: { turn: Extra
       <p className="rangan-plan-meta">
         {draft.pageKind ? `${PAGE_KIND_LABEL[draft.pageKind]} · ` : ""}A new page written by Rangan{draft.video ? ", with a lesson video" : ""}. Nothing is saved until you create it.
       </p>
+      {!turn.noteId && draft.existing?.length ? (
+        <RanganExistingNote items={draft.existing.map((item) => ({ type: "page" as const, ...item }))} subject={draft.title} outline={draft.outline} onNavigate={onNavigate} />
+      ) : null}
       {draft.outline.length ? (
         <ol className="rangan-page-outline">
           {draft.outline.map((heading, index) => (

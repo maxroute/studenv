@@ -1,9 +1,15 @@
 import { z } from "zod";
 import { APP_AREAS } from "@/lib/rangan/task";
+import { RANGAN_MODEL_IDS } from "@/lib/rangan/models";
+import { ASK_COMMANDS } from "@/lib/rangan/commands";
 import { CONVERSATION_TITLE_MAX, MAX_SAVED_TURNS, MAX_TURNS_PER_SAVE, SAVED_TURN_ROLES, TURN_ID, type StoredTurn } from "@/lib/rangan/conversation";
 
-/** Questions each student may ask Rangan per UTC day. */
-export const RANGAN_DAILY_LIMIT = 15;
+/**
+ * Questions each student may ask Rangan per UTC day (shared with the study
+ * tools: plans, generate). Next builds this as "production" for the live site;
+ * only the dev server (`npm run dev`) lifts the limit, so testing never runs out.
+ */
+export const RANGAN_DAILY_LIMIT = process.env.NODE_ENV === "development" ? 1_000 : 5;
 
 export const RANGAN_QUESTION_MAX = 2_000;
 export const RANGAN_HISTORY_MAX_TURNS = 10;
@@ -86,6 +92,28 @@ export const ranganAskSchema = z
       .optional(),
     /** The part of the app the student asked from; it only settles unclear requests. */
     where: z.enum(APP_AREAS).optional(),
+    /**
+     * The last thing Rangan made in this chat, so "add X to it" changes it
+     * instead of making something new: a page (its text while a draft, its id
+     * once created), a board (its outline, its id once created) or tasks.
+     */
+    made: z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("page"), title: z.string().max(300), markdown: z.string().max(24_000), noteId: z.string().trim().min(1).max(80).optional() }).strict(),
+        z.object({ kind: z.literal("board"), title: z.string().max(300), outline: z.array(z.string().max(300)).max(80), boardId: z.string().trim().min(1).max(80).optional() }).strict(),
+        z
+          .object({
+            kind: z.literal("tasks"),
+            tasks: z.array(z.object({ title: z.string().max(300), day: z.string().max(20), time: z.string().max(10).optional(), id: z.string().trim().min(1).max(80).optional() }).strict()).max(20),
+            saved: z.boolean(),
+          })
+          .strict(),
+      ])
+      .optional(),
+    /** A slash command ("/note", "/board", "/task", "/edit"): what to do, without guessing; `question` is its text. */
+    command: z.enum(ASK_COMMANDS).optional(),
+    /** The model the student picked; tried first, with the usual chain behind it. Left out for "Auto". */
+    model: z.enum(RANGAN_MODEL_IDS).optional(),
     /** The student's own day and time, so "before midnight" means their midnight. */
     clock: z
       .object({

@@ -19,6 +19,7 @@ test("a reading gives the subject, a clean search, its names and terms, and acti
     terms: ["kernel", "process", "scheduler"],
     actions: ["page", "board"],
     chat: false,
+    answer: "library",
   });
 });
 
@@ -30,9 +31,11 @@ test("a message without a subject keeps every passage; an unreadable reply means
     terms: [],
     actions: [],
     chat: false,
+    answer: "library",
   });
   assert.equal(parseReading("I think it is about OS."), null);
   assert.equal(parseReading('{"subject": null, "search": ""}'), null);
+  assert.deepEqual(parseReading('{"subject": null, "search": "", "actions": ["edit"]}')?.actions, ["edit"], "a change with nothing to search is still kept");
 });
 
 test("keywords match whole words and phrases only, in any script", () => {
@@ -74,6 +77,7 @@ test("small talk is read as chat, with no subject to search", () => {
     terms: [],
     actions: [],
     chat: true,
+    answer: "library",
   });
   assert.equal(parseReading('{"subject": null, "search": "", "actions": [], "chat": true}')?.chat, true, "chat needs no search");
   assert.equal(parseReading('{"subject": "graphs", "search": "graphs", "actions": ["page"], "chat": true}')?.chat, false, "asking for something is not chat");
@@ -90,4 +94,15 @@ test("notes in another language are kept when meaning search found them", () => 
   assert.equal(mainScript("Photosynthesis needs CO2"), "Latin");
   assert.equal(mainScript("সালোকসংশ্লেষণ CO2"), "Bengali");
   assert.equal(mainScript("प्रकाश संश्लेषण"), "Devanagari");
+});
+
+test("the reading says where the answer comes from, and a plan for running is not a study plan", () => {
+  const read = (answer: unknown) => parseReading(JSON.stringify({ subject: "running 5 km", search: "running 5 km daily plan", names: ["running"], terms: ["pace"], actions: [], answer }))?.answer;
+  assert.equal(read("direct"), "direct");
+  assert.equal(read("web"), "web");
+  assert.equal(read("library"), "library");
+  assert.equal(read("anything else"), "library", "an unknown value keeps the old behaviour");
+  assert.equal(read(undefined), "library");
+  assert.match(readingInstruction("make a plan to run 5 km daily"), /plan to run 5 km daily/);
+  assert.match(readingInstruction("hi"), /A plan for something other than studying \(running/);
 });

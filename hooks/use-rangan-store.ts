@@ -17,7 +17,9 @@ import { appArea, type RanganTaskDraft } from "@/lib/rangan/task";
 import type { StudyPlanResult } from "@/lib/services/study.service";
 import { isPlanRequest, refersToOpen } from "@/lib/study/plan-intent";
 import { mutate as mutateCache } from "swr";
-import { conversationHistory } from "@/lib/rangan/history";
+import { conversationHistory, lastMade } from "@/lib/rangan/history";
+import { readModelChoice } from "@/lib/rangan/models";
+import { isAskCommand, parseCommand, type AskCommand } from "@/lib/rangan/commands";
 import { canRestore, conversationTitle, MAX_TURNS_PER_SAVE, storedTurn, type StoredTurn } from "@/lib/rangan/conversation";
 
 export type RanganCitationView = {
@@ -43,7 +45,7 @@ function videoFrom(value: unknown): { video?: { videoId: string; title: string; 
 
 /** What a turn asked for, so a failed one can be sent again exactly. */
 export type RanganRequest =
-  | { kind: "ask"; question: string; focus?: { text: string; title?: string } }
+  | { kind: "ask"; question: string; focus?: { text: string; title?: string }; command?: AskCommand }
   | { kind: "summarize"; ref: string; label: string }
   | { kind: "plan"; request: string }
   /** "What should I explore next?" from a page (`note:<id>`), or from the latest page when none is open. */
@@ -72,11 +74,11 @@ export type RanganTurn =
   /** A change to the open page; `planned` is the page as it was when Rangan planned it. */
   | { id: string; role: "edit"; edit: RanganPageEdit; planned: PageToolBlock[]; applied: boolean }
   /** A new map board Rangan drafted; `boardId` once the student created it. */
-  | { id: string; role: "map"; map: RanganMap; boardId: string | null }
+  | { id: string; role: "map"; map: RanganMap; boardId: string | null; /** The student's canvases on the same subject. */ existing?: Array<{ boardId: string; title: string }> }
   /** Additions to the open board; `planned` is the board as it was when Rangan planned them. */
   | { id: string; role: "board-edit"; edit: RanganBoardEdit; planned: BoardSummary; applied: boolean }
   /** Planner tasks Rangan drafted; `saved` is how many were added to the planner. */
-  | { id: string; role: "task"; tasks: RanganTaskDraft[]; saved: number | null };
+  | { id: string; role: "task"; tasks: RanganTaskDraft[]; saved: number | null; /** The planner tasks they became, in order, once saved. */ ids?: string[] };
 
 type RanganState = {
   open: boolean;
@@ -89,6 +91,13 @@ type RanganState = {
   /** The request in flight, for the line that says what Rangan is doing. */
   pendingRequest: RanganRequest | null;
   usage: RanganUsageSummary | null;
+  /** After Rangan made something from a plain message: the command that does it directly next time. */
+  tip: string | null;
+  /** A saved page or board to open, then the request to ask again there (the panel does both). */
+  followUp: { open: { type: "page"; noteId: string } | { type: "board"; boardId: string }; request: RanganRequest } | null;
+  clearFollowUp: () => void;
+  /** Opens a saved page or board, then asks `request` there (for "add to it instead"). */
+  followInto: (open: { type: "page"; noteId: string } | { type: "board"; boardId: string }, request: RanganRequest) => void;
   openPanel: () => void;
   close: () => void;
   toggle: () => void;
@@ -121,10 +130,18 @@ type RanganState = {
   /** Records that a page edit or board edit was applied. */
   markEditApplied: (turnId: string) => void;
   /** Records that a task card's tasks, as the student left them, were added to the planner. */
-  markTasksSaved: (turnId: string, tasks: RanganTaskDraft[]) => void;
+  markTasksSaved: (turnId: string, tasks: RanganTaskDraft[], ids: string[]) => void;
   /** Records that a map draft (alone or with a page) was created as a board. */
   markBoardCreated: (turnId: string, boardId: string) => void;
 };
+
+/** A page or board to open, from a reply's `open`; null for anything else. */
+function openTarget(value: unknown): { type: "page"; noteId: string } | { type: "board"; boardId: string } | null {
+  if (typeof value !== "object" || value === null || !("type" in value)) return null;
+  if (value.type === "page" && "noteId" in value && typeof value.noteId === "string" && value.noteId) return { type: "page", noteId: value.noteId };
+  if (value.type === "board" && "boardId" in value && typeof value.boardId === "string" && value.boardId) return { type: "board", boardId: value.boardId };
+  return null;
+}
 
 /** Turns sent back as context, newest last; the API accepts at most 10. */
 const HISTORY_TURNS = 10;
@@ -218,8 +235,12 @@ export const useRanganStore = create<RanganState>((set, get) => {
           ? { id: newId(), role: "user", content: request.request }
           : request.kind === "explore"
             ? { id: newId(), role: "user", content: request.label }
-            : { id: newId(), role: "user", content: request.question, ...(request.focus ? { quote: request.focus.text } : {}) };
-    set((state) => ({ pending: true, pendingRequest: request, turns: [...state.turns.filter((turn) => turn.role !== "error"), userTurn] }));
+            : { id: newId(), role: "user", content: request.command ? `/${request.command} ${request.question}`.trim() : request.question, ...(request.focus ? { quote: request.focus.text } : {}) };
+    set((state) => ({ pending: true, pendingRequest: request, tip: null, turns: [...state.turns.filter((turn) => turn.role !== "error"), userTurn] }));
+    // Rangan acted on a plain message: show the command that does the same straight away.
+    const teach = (command: string, what: string) => {
+      if (request.kind === "plan" || (request.kind === "ask" && !request.command && !request.focus)) set({ tip: `Tip: type /${command} to ${what} straight away.` });
+    };
 
     // The open board or page as it is right now, so Rangan can add to it or change it when asked.
     const board = request.kind === "ask" && !request.focus ? openBoard() : null;
@@ -229,6 +250,10 @@ export const useRanganStore = create<RanganState>((set, get) => {
     const planned = open ? pageBlocks(open.editor) : null;
     const selection = open ? pageSelection(open.editor) : null;
 
+    // What Rangan last made, so "add X to it" changes that thing (asks only; a selected-text question is about the text).
+    const recentMade = request.kind === "ask" && !request.focus ? lastMade(get().turns, request.question) : null;
+    // The model the student picked in the panel; "Auto" sends none.
+    const model = readModelChoice();
     // A plan about "this" uses the page open in front of the student.
     const openPageId = useOpenPage.getState().page?.noteId ?? null;
     const urlFor = (current: RanganRequest) =>
@@ -250,6 +275,9 @@ export const useRanganStore = create<RanganState>((set, get) => {
                 question: current.question,
                 where: appArea(window.location.pathname),
                 clock: localClock(),
+                ...(model !== "auto" ? { model } : {}),
+                ...(current.command ? { command: current.command } : {}),
+                ...(recentMade ? { made: recentMade.made } : {}),
                 ...(history.length ? { history } : {}),
                 ...(current.focus ? { focus: current.focus } : {}),
                 ...(open && planned ? { page: { ref: `note:${open.noteId}`, title: open.title.slice(0, 500), blocks: planned, ...(selection ? { selection } : {}) } } : {}),
@@ -319,6 +347,7 @@ export const useRanganStore = create<RanganState>((set, get) => {
       }
       if (current.kind === "plan") {
         const plan = (body as { data?: StudyPlanResult } | null)?.data;
+        if (plan) teach("plan", "plan your study");
         set((state) => ({
           turns: [
             ...state.turns,
@@ -330,28 +359,43 @@ export const useRanganStore = create<RanganState>((set, get) => {
         return;
       }
       const reply = body as { kind?: unknown } | null;
+      // A redone draft replaces the old one, so the chat shows one version, under the request that changed it.
+      const revised = typeof body === "object" && body !== null && "revised" in body && body.revised === true;
+      const replaceOrAdd = (turn: RanganTurn) =>
+        set((state) => ({
+          turns: [...(revised && recentMade ? state.turns.filter((entry) => entry.id !== recentMade.turnId) : state.turns), turn],
+        }));
       if (reply?.kind === "page") {
-        set((state) => ({ turns: [...state.turns, { id: newId(), role: "page", draft: body as RanganPageDraft, noteId: null }] }));
+        if (!revised) teach("note", "write a page");
+        replaceOrAdd({ id: newId(), role: "page", draft: body as RanganPageDraft, noteId: null });
         return;
       }
       if (reply?.kind === "task") {
         const tasks = (body as RanganTaskReply).tasks;
-        set((state) => ({ turns: [...state.turns, { id: newId(), role: "task", tasks: Array.isArray(tasks) ? tasks : [], saved: null }] }));
+        if (!revised && !(Array.isArray(tasks) && tasks.some((task) => task.updates))) teach("task", "add tasks");
+        replaceOrAdd({ id: newId(), role: "task", tasks: Array.isArray(tasks) ? tasks : [], saved: null });
         return;
       }
       if (reply?.kind === "map") {
-        set((state) => ({ turns: [...state.turns, { id: newId(), role: "map", map: (body as { map: RanganMap }).map, boardId: null }] }));
+        if (!revised) teach("board", "draw a board");
+        const mapReply = body as { map: RanganMap; existing?: Array<{ boardId: string; title: string }> };
+        replaceOrAdd({ id: newId(), role: "map", map: mapReply.map, boardId: null, ...(Array.isArray(mapReply.existing) ? { existing: mapReply.existing } : {}) });
         return;
       }
       if (reply?.kind === "board-edit") {
+        teach("edit", "change the board");
         set((state) => ({ turns: [...state.turns, { id: newId(), role: "board-edit", edit: body as RanganBoardEdit, planned: boardPlanned ?? { elements: [], edges: [] }, applied: false }] }));
         return;
       }
       if (reply?.kind === "edit") {
+        teach("edit", "change the page");
         set((state) => ({ turns: [...state.turns, { id: newId(), role: "edit", edit: body as RanganPageEdit, planned: planned ?? [], applied: false }] }));
         return;
       }
-      const answer = body as { answer?: unknown; citations?: unknown; partial?: unknown; support?: unknown; video?: unknown };
+      const answer = body as { answer?: unknown; citations?: unknown; partial?: unknown; support?: unknown; video?: unknown; open?: unknown };
+      // "Add X to it" about a saved page or board: the panel opens it, then asks again there.
+      const open = openTarget(answer.open);
+      if (open && current.kind === "ask") set({ followUp: { open, request: current } });
       const support = answer.support as { checked?: unknown; removed?: unknown } | undefined;
       set((state) => ({
         turns: [
@@ -490,6 +534,10 @@ export const useRanganStore = create<RanganState>((set, get) => {
     pending: false,
     pendingRequest: null,
     usage: null,
+    tip: null,
+    followUp: null,
+    clearFollowUp: () => set({ followUp: null }),
+    followInto: (open, request) => set({ followUp: { open, request } }),
     applyUsage: (incoming, broadcast = true) => {
       const usage = pickUsage(incoming);
       if (!usage) return;
@@ -557,6 +605,17 @@ export const useRanganStore = create<RanganState>((set, get) => {
     ask: async (raw) => {
       const question = raw.trim();
       if (!question) return;
+      // A command says what to do: "/plan …" plans, "/note …" writes a page, and so on.
+      const parsed = parseCommand(question);
+      if (parsed?.command === "plan") {
+        if (parsed.text) await run({ kind: "plan", request: parsed.text.slice(0, 500) });
+        else set((state) => ({ turns: [...state.turns, { id: newId(), role: "error", content: "Say what to plan after /plan, like \"/plan my biology exam on Friday\".", retry: null }] }));
+        return;
+      }
+      if (parsed && isAskCommand(parsed.command)) {
+        await run({ kind: "ask", question: parsed.text.slice(0, 2_000), command: parsed.command });
+        return;
+      }
       // "Plan my biology test for Dec 4": answered with a plan card instead of text.
       if (isPlanRequest(question)) await run({ kind: "plan", request: question.slice(0, 500) });
       else await run({ kind: "ask", question: question.slice(0, 2_000) });
@@ -586,8 +645,8 @@ export const useRanganStore = create<RanganState>((set, get) => {
           turn.id !== turnId ? turn : turn.role === "map" ? { ...turn, boardId } : turn.role === "page" ? { ...turn, boardId } : turn,
         ),
       })),
-    markTasksSaved: (turnId, tasks) =>
-      set((state) => ({ turns: state.turns.map((turn) => (turn.id === turnId && turn.role === "task" ? { ...turn, tasks, saved: tasks.length } : turn)) })),
+    markTasksSaved: (turnId, tasks, ids) =>
+      set((state) => ({ turns: state.turns.map((turn) => (turn.id === turnId && turn.role === "task" ? { ...turn, tasks, saved: tasks.length, ids } : turn)) })),
     markPlanSaved: (turnId, count) =>
       set((state) => ({ turns: state.turns.map((turn) => (turn.id === turnId && turn.role === "plan" ? { ...turn, saved: count } : turn)) })),
     retry: async (request) => {

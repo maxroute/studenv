@@ -35,6 +35,9 @@ export function RanganTaskCard({ turn, onNavigate }: { turn: Extract<RanganTurn,
   const [failure, setFailure] = useState<string | null>(null);
   const saved = turn.saved !== null;
   const ready = tasks.filter((task) => task.title.trim());
+  // Changes to tasks already in the planner update them; repeats of planner tasks are left out.
+  const updating = ready.some((task) => task.updates);
+  const toSave = ready.filter((task) => !task.already);
 
   const change = (index: number, patch: Partial<RanganTaskDraft>) =>
     setTasks((current) => current.map((task, at) => (at === index ? { ...task, ...patch } : task)));
@@ -44,13 +47,13 @@ export function RanganTaskCard({ turn, onNavigate }: { turn: Extract<RanganTurn,
   };
 
   const add = async () => {
-    if (saving || saved || ready.length === 0) return false;
+    if (saving || saved || toSave.length === 0) return false;
     setSaving(true);
     setFailure(null);
-    const cleaned = ready.map((task) => ({ ...task, title: task.title.trim().slice(0, 200) }));
+    const cleaned = toSave.map((task) => ({ ...task, title: task.title.trim().slice(0, 200) }));
     const result = await saveDraftTasks(cleaned);
     setSaving(false);
-    if (result.ok) markTasksSaved(turn.id, cleaned);
+    if (result.ok) markTasksSaved(turn.id, result.saved, result.ids);
     else setFailure(result.message);
     return result.ok;
   };
@@ -67,7 +70,11 @@ export function RanganTaskCard({ turn, onNavigate }: { turn: Extract<RanganTurn,
         <ListTodo size={16} aria-hidden />
         <span className="rangan-plan-goal">{tasks.length === 1 ? "A task for your planner" : `${tasks.length} tasks for your planner`}</span>
       </div>
-      {!saved ? <p className="rangan-plan-meta">Nothing is added until you say so. Tap a task to change it.</p> : null}
+      {!saved ? (
+        <p className="rangan-plan-meta">
+          {updating ? "Your planner changes only when you say so. Tap a task to change it." : "Nothing is added until you say so. Tap a task to change it."}
+        </p>
+      ) : null}
 
       <ul className="rangan-task-list">
         {(saved ? turn.tasks : tasks).map((task, index) =>
@@ -115,6 +122,11 @@ export function RanganTaskCard({ turn, onNavigate }: { turn: Extract<RanganTurn,
                   {task.priority !== "medium" ? ` · ${task.priority}` : ""}
                   {` · ${task.category}`}
                 </span>
+                {!saved && task.already ? (
+                  <span className="rangan-task-already">
+                    Already in your planner{task.already.day ? ` for ${task.already.day === localDay() ? "today" : dayLabel(task.already.day)}` : ""}, so it won&apos;t be added again
+                  </span>
+                ) : null}
               </button>
             </li>
           ),
@@ -129,7 +141,7 @@ export function RanganTaskCard({ turn, onNavigate }: { turn: Extract<RanganTurn,
       {saved ? (
         <div className="rangan-plan-actions">
           <span className="rangan-plan-saved">
-            <CalendarCheck size={15} aria-hidden /> Added {turn.saved} task{turn.saved === 1 ? "" : "s"} to your planner
+            <CalendarCheck size={15} aria-hidden /> {turn.tasks.some((task) => task.updates) ? "Your planner is updated" : `Added ${turn.saved} task${turn.saved === 1 ? "" : "s"} to your planner`}
           </span>
           <button type="button" className="rangan-chip" onClick={openPlanner}>
             Open planner
@@ -137,10 +149,15 @@ export function RanganTaskCard({ turn, onNavigate }: { turn: Extract<RanganTurn,
         </div>
       ) : (
         <div className="rangan-plan-actions">
-          <button type="button" className="rangan-plan-add" onClick={() => void add()} disabled={saving || ready.length === 0 || editing !== null}>
+          <button type="button" className="rangan-plan-add" onClick={() => void add()} disabled={saving || toSave.length === 0 || editing !== null}>
             {saving ? <Loader2 size={15} className="rangan-spin" aria-hidden /> : <Check size={15} aria-hidden />}
-            Add to planner
+            {toSave.length === 0 ? "Already in your planner" : updating ? "Update planner" : "Add to planner"}
           </button>
+          {toSave.length === 0 ? (
+            <button type="button" className="rangan-chip" onClick={openPlanner}>
+              Open planner
+            </button>
+          ) : null}
         </div>
       )}
     </div>
