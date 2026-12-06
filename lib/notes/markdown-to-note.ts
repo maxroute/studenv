@@ -337,6 +337,8 @@ function blocks(ctx: Ctx, lines: string[]): NoteNode[] {
       flush();
       const items: ListLine[] = [];
       while (index < lines.length) {
+        // A to-do ends the list: it starts a to-do list of its own.
+        if (TODO_ITEM.test(lines[index])) break;
         const current = LIST_ITEM.exec(lines[index]);
         if (current) {
           const ordered = /\d/.test(current[2]);
