@@ -320,6 +320,29 @@ describe("Notion import: folders named without their page's id", () => {
   });
 });
 
+describe("Notion import: web addresses in properties and cells", () => {
+  const URL_LINK = "https://leetcode.com/problems/valid-anagram/?utm_source=chatgpt.com";
+  const files: NotionFile[] = [
+    { path: "🧠 DSA 3b7c14df820980efba41e00286d34d38_all.csv", text: `Problem,link\nValid Anagram — #242,${URL_LINK}\n` },
+    { path: "🧠 DSA/Valid Anagram — #242 3b8c14df820980bbbb2ded3452b38323.md", text: `# Valid Anagram — #242\n\nDifficulty Level: Easy\nlink: ${URL_LINK}\n\nNotes.` },
+  ];
+  const links = (page: ImportPage) =>
+    nodes(page).flatMap((node) => {
+      const link = node.marks?.find((mark) => mark.type === "link");
+      return link ? [[node.text, link.attrs?.href]] : [];
+    });
+
+  it("links an address written as a property's value", () => {
+    const page = byTitle(plan(files).pages, "Valid Anagram — #242");
+    assert.deepEqual(links(page), [["leetcode.com/problems/valid-anagram", URL_LINK]]);
+  });
+
+  it("links an address in a table cell", () => {
+    const table = byTitle(plan(files).pages, "🧠 DSA");
+    assert.deepEqual(links(table), [["leetcode.com/problems/valid-anagram", URL_LINK]]);
+  });
+});
+
 describe("Notion import: a page of links to other pages", () => {
   const OLYMPUS = "🏛 PROJECT OLYMPUS 3b1c14df820980d28dcde03bb89ab7c6";
   const page = (links: string) => ({ path: `${OLYMPUS}.md`, text: `# 🏛 PROJECT OLYMPUS\n\nTarget: Offer Letter\n\n${links}` });

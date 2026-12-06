@@ -217,6 +217,24 @@ function tokenizeLinks(line: string, tokens: LinkToken[]): string {
     });
 }
 
+// A bare web address in a property or cell: not one inside a link token or ending in punctuation.
+const BARE_URL = /(^|[\s,])(https?:\/\/[^\s<>()\uE000\uE001]*[^\s<>().,;:!?'"\uE000\uE001])/g;
+
+/** "leetcode.com/problems/valid-anagram" for a long address: no scheme, query or trailing slash. */
+function urlLabel(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.host.replace(/^www\./, "")}${parsed.pathname}`.replace(/\/$/, "");
+  } catch {
+    return url;
+  }
+}
+
+/** A property's value or a cell: relations, links, then bare addresses become link tokens. */
+function valueToLinks(value: string, tokens: LinkToken[]): string {
+  return tokenizeLinks(relationsToLinks(value), tokens).replace(BARE_URL, (_all, before: string, url: string) => `${before}${tokenize(tokens, urlLabel(url), url, url)}`);
+}
+
 function relationsToLinks(value: string): string {
   // The space after a comma stays outside the link.
   return value.replace(RELATION, (_all, name: string, href: string) => `${/^\s*/.exec(name)?.[0] ?? ""}[${name.trim()}](${href})`);
@@ -224,7 +242,7 @@ function relationsToLinks(value: string): string {
 
 function cell(value: string, tokens: LinkToken[]): string {
   const text = value.replace(/\s*\n\s*/g, " ").replace(/\|/g, "¦").trim();
-  const linked = tokenizeLinks(relationsToLinks(text), tokens);
+  const linked = valueToLinks(text, tokens);
   // Shortened by what shows, after links are made, so a link is never cut in half.
   let shown = 0;
   let out = "";
@@ -266,7 +284,7 @@ export function prepareNotionMarkdown(source: string, tokens: LinkToken[], optio
     while (index < lines.length && lines[index].trim()) {
       const property = PROPERTY.exec(lines[index].trim());
       if (!property || /^https?$/i.test(property[1])) break;
-      out.push(`- **${property[1].trim()}:** ${tokenizeLinks(relationsToLinks(property[2]?.trim() ?? ""), tokens)}`);
+      out.push(`- **${property[1].trim()}:** ${valueToLinks(property[2]?.trim() ?? "", tokens)}`);
       index += 1;
       found += 1;
     }
