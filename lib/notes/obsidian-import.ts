@@ -78,8 +78,8 @@ const CALLOUT_ALIASES: Record<string, string> = {
 };
 
 // Wikilinks become private-use tokens that markdownToNote keeps as plain text.
-const TOKEN_OPEN = "";
-const TOKEN_CLOSE = "";
+export const TOKEN_OPEN = "\uE000";
+export const TOKEN_CLOSE = "\uE001";
 const TOKEN = /(\d+)/g;
 const WIKILINK = /(!?)\[\[([^[\]\n]+?)\]\]/g;
 const MD_NOTE_LINK = /(?<!!)\[([^\]\n]+)\]\((?!https?:|mailto:)([^)\s]+?\.md)(#[^)\s]*)?\)/gi;
@@ -240,8 +240,14 @@ function linkNodes(token: LinkToken, index: LinkIndex, inCode: boolean, marks: N
   return [{ type: "mention", attrs: { ref: `note:${page.id}`, label: token.alias ?? page.title } }];
 }
 
-/** Replaces link tokens in text nodes, everywhere in the tree. */
-function replaceTokens(nodes: NoteNode[], tokens: LinkToken[], index: LinkIndex): NoteNode[] {
+/**
+ * Replaces link tokens (\uE000n\uE001) in text nodes, everywhere in the tree,
+ * with what `render` gives for token n. Shared with the Notion import.
+ */
+export function replaceLinkTokens(
+  nodes: NoteNode[],
+  render: (token: number, inCode: boolean, marks: NoteNode["marks"]) => NoteNode[],
+): NoteNode[] {
   const out: NoteNode[] = [];
   for (const node of nodes) {
     if (node.type === "text" && node.text && node.text.includes(TOKEN_OPEN)) {
@@ -250,21 +256,27 @@ function replaceTokens(nodes: NoteNode[], tokens: LinkToken[], index: LinkIndex)
       for (const match of node.text.matchAll(TOKEN)) {
         const at = match.index ?? 0;
         if (at > last) out.push({ ...node, text: node.text.slice(last, at) });
-        const token = tokens[Number(match[1])];
-        if (token) out.push(...linkNodes(token, index, inCode, node.marks));
+        out.push(...render(Number(match[1]), inCode, node.marks));
         last = at + match[0].length;
       }
       if (last < node.text.length) out.push({ ...node, text: node.text.slice(last) });
       continue;
     }
-    out.push(node.content ? { ...node, content: replaceTokens(node.content, tokens, index) } : node);
+    out.push(node.content ? { ...node, content: replaceLinkTokens(node.content, render) } : node);
   }
   return out;
 }
 
+function replaceTokens(nodes: NoteNode[], tokens: LinkToken[], index: LinkIndex): NoteNode[] {
+  return replaceLinkTokens(nodes, (n, inCode, marks) => {
+    const token = tokens[n];
+    return token ? linkNodes(token, index, inCode, marks) : [];
+  });
+}
+
 // ── one note ─────────────────────────────────────────────────────────────────
 
-function envelopeOf(blocks: NoteNode[], newBlockId: () => string): NoteDocEnvelope {
+export function envelopeOf(blocks: NoteNode[], newBlockId: () => string): NoteDocEnvelope {
   if (blocks.length === 0) return createEmptyNoteDoc(newBlockId);
   return { format: NOTE_DOC_FORMAT, version: NOTE_DOC_VERSION, doc: { type: "doc", content: blocks } };
 }
