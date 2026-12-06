@@ -56,6 +56,11 @@ export type NotionPlan = ImportPlan & {
   leftOut: NotionLeftOut[];
   /** Databases imported as table pages. */
   databases: number;
+  /**
+   * Database rows the export has no page for (exported without "Include
+   * subpages"): each gets a page made from its properties.
+   */
+  rowsWithoutPages: number;
   /** Top-level pages and databases imported (Shelf items used). */
   topLevel: number;
 };
@@ -65,7 +70,8 @@ export const MAX_TABLE_COLUMNS = 8;
 const MAX_CELL = 200;
 
 const NOTION_ID = /[0-9a-f]{32}/gi;
-const NOTION_URL = /^https?:\/\/(?:www\.)?notion\.(?:so|site)\//i;
+/** notion.so, notion.site and app.notion.com links (Notion writes the last in newer exports). */
+const NOTION_URL = /^https?:\/\/(?:[a-z0-9-]+\.)*notion\.(?:so|site|com)\//i;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const keyOf = (value: string) => value.normalize("NFC").trim().toLowerCase();
 
@@ -178,9 +184,10 @@ const CALLOUT_BY_EMOJI: [RegExp, string][] = [
 ];
 const LEADING_ICON = /^(?:<img[^>]*>\s*|\p{Extended_Pictographic}[️‍\p{Extended_Pictographic}\p{Emoji_Modifier}]*\s*)/u;
 const IMAGE = /!\[([^\]\n]*)\]\(([^)\n]+)\)/g;
-const LINK = /(?<!!)\[([^\]\n]*)\]\(([^)\s]+)\)/g;
+const LINK = /(?<!!)\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
 /** A relation or link value in a table cell or property: "Name (Name%201a2b….md)". */
-const RELATION = /([^,()\n]+?)\s\(((?:[^()\s])+?\.(?:md|csv)|https?:\/\/(?:www\.)?notion\.(?:so|site)\/[^()\s]+)\)/g;
+// The name may hold its own brackets: "Two Sum (#1) (https://app.notion.com/p/…)".
+const RELATION = /((?:[^,()\n]|\([^()\n]*\))+?)\s\(((?:[^()\s]|\([^()\s]*\))+?\.(?:md|csv)|https?:\/\/(?:[a-z0-9-]+\.)*notion\.(?:so|site|com)\/[^()\s]+)\)/g;
 const PROPERTY = /^([^:\n]{1,100}?):(?:\s+(.*))?$/;
 
 function calloutType(firstLine: string): string {
@@ -203,25 +210,44 @@ function tokenizeLinks(line: string, tokens: LinkToken[]): string {
     .replace(LINK, (source, text: string, href: string) => {
       if (/^(mailto:|tel:|#)/i.test(href)) return source;
       if (/^https?:/i.test(href) && !NOTION_URL.test(href)) return source;
+      // "[**Name**](…)": the stars go around the link, so the name is bold rather than shown with stars.
+      const emphasis = /^(\*\*|__|\*|_)(\S(?:.*\S)?)\1$/.exec(text.trim());
+      if (emphasis) return `${emphasis[1]}${tokenize(tokens, emphasis[2], href, source)}${emphasis[1]}`;
       return tokenize(tokens, text, href, source);
     });
 }
 
 function relationsToLinks(value: string): string {
-  return value.replace(RELATION, (_all, name: string, href: string) => `[${name.trim()}](${href})`);
+  // The space after a comma stays outside the link.
+  return value.replace(RELATION, (_all, name: string, href: string) => `${/^\s*/.exec(name)?.[0] ?? ""}[${name.trim()}](${href})`);
 }
 
 function cell(value: string, tokens: LinkToken[]): string {
-  let text = value.replace(/\s*\n\s*/g, " ").replace(/\|/g, "¦").trim();
-  if (text.length > MAX_CELL) text = `${text.slice(0, MAX_CELL - 1)}…`;
-  return tokenizeLinks(relationsToLinks(text), tokens);
+  const text = value.replace(/\s*\n\s*/g, " ").replace(/\|/g, "¦").trim();
+  const linked = tokenizeLinks(relationsToLinks(text), tokens);
+  // Shortened by what shows, after links are made, so a link is never cut in half.
+  let shown = 0;
+  let out = "";
+  for (const part of linked.split(new RegExp(`(${TOKEN_OPEN}\\d+${TOKEN_CLOSE})`))) {
+    const token = part.startsWith(TOKEN_OPEN) ? tokens[Number(part.slice(1, -1))] : null;
+    const length = token ? token.text.length : part.length;
+    if (shown + length > MAX_CELL) return `${out}${token ? "" : part.slice(0, Math.max(0, MAX_CELL - shown))}…`;
+    out += part;
+    shown += length;
+  }
+  return out;
 }
 
 type Prepared = { title: string | null; markdown: string };
 
 /** One page's Markdown, title removed and Notion-only syntax rewritten; links collected as tokens. */
 export function prepareNotionMarkdown(source: string, tokens: LinkToken[], options: { properties?: boolean } = {}): Prepared {
-  const lines = source.replace(/^﻿/, "").replace(/\r\n?/g, "\n").split("\n");
+  const lines = source
+    .replace(/^﻿/, "")
+    .replace(/\r\n?/g, "\n")
+    // Notion can end a link's text with a line break ("[**Bold**\n](url)"); lines are read one at a time.
+    .replace(/\[([^[\]\n]+?)[ \t]*\n[ \t]*\]\(/g, "[$1](")
+    .split("\n");
   let title: string | null = null;
   const first = lines.findIndex((line) => line.trim());
   const heading = first >= 0 ? /^#\s+(.+)$/.exec(lines[first].trim()) : null;
@@ -344,14 +370,16 @@ function entry(kind: Kind, path: string, text: string): Entry {
   };
 }
 
-type Index = { byStem: Map<string, Entry>; byNotionId: Map<string, Entry> };
+type Index = { byStem: Map<string, Entry>; byNotionId: Map<string, Entry>; byFolder: Map<string, Entry> };
 
 function resolveHref(index: Index, dir: string, href: string): Entry | "file" | null {
   if (/^https?:/i.test(href)) {
     const ids = href.replace(/[?#].*$/, "").match(NOTION_ID);
     return ids ? index.byNotionId.get(ids[ids.length - 1].toLowerCase()) ?? null : null;
   }
-  const path = joinPath(dir, decode(href.replace(/[?#].*$/, "")));
+  // Notion keeps "#" and brackets of a name in the path ("Array%20(#1929)%20….md"): an anchor only follows the extension.
+  const file = /^(.*?\.(?:md|csv))(?:[?#].*)?$/i.exec(href)?.[1] ?? href.replace(/[?#].*$/, "");
+  const path = joinPath(dir, decode(file));
   if (!/\.(md|csv)$/i.test(path)) return "file";
   const found = index.byStem.get(keyOf(stemOf(path)));
   if (found) return found;
@@ -368,6 +396,9 @@ function findParent(index: Index, entry: Entry): Entry | null {
     const id = notionIdOf(splitPath(dir).file);
     const byId = id ? index.byNotionId.get(id) : undefined;
     if (byId && byId !== entry) return byId;
+    // Newer exports name the folder after the page without its id: "Title/" next to "Title <id>.md".
+    const byFolder = index.byFolder.get(keyOf(dir));
+    if (byFolder && byFolder !== entry) return byFolder;
     dir = splitPath(dir).dir;
   }
   return null;
@@ -396,10 +427,12 @@ export function planNotionImport(collectionName: string, files: readonly NotionF
     throw new Error(`This export has ${entries.length} pages. Import up to ${MAX_IMPORT_NOTES} at a time: export fewer pages from Notion.`);
   }
 
-  const index: Index = { byStem: new Map(), byNotionId: new Map() };
+  const index: Index = { byStem: new Map(), byNotionId: new Map(), byFolder: new Map() };
   for (const item of entries) {
     index.byStem.set(keyOf(item.stem), item);
     if (item.notionId && !index.byNotionId.has(item.notionId)) index.byNotionId.set(item.notionId, item);
+    const folder = keyOf(item.dir ? `${item.dir}/${item.title}` : item.title);
+    if (item.notionId && !index.byFolder.has(folder)) index.byFolder.set(folder, item);
   }
 
   // Each page's own text, prepared once: its title and links decide order and nesting.
@@ -417,6 +450,45 @@ export function planNotionImport(collectionName: string, files: readonly NotionF
     }
     item.parent?.children.push(item);
   }
+
+  // Rows without a page of their own in the export get one made from their properties, so every row opens.
+  const madeRows = new Set<Entry>();
+  /** Each row page's place in its database's table, so pages keep the table's order, duplicates included. */
+  const rowPosition = new Map<Entry, number>();
+  for (const database of entries.filter((item) => item.kind === "database")) {
+    const [header = [], ...rows] = tables.get(database) ?? [];
+    const exported = [...database.children];
+    const used = new Map<string, number>();
+    for (const [position, row] of rows.entries()) {
+      const name = (row[0] ?? "").trim() || "Untitled";
+      const key = keyOf(name);
+      const own = exported.find((child) => !rowPosition.has(child) && keyOf(child.title) === key);
+      if (own) {
+        rowPosition.set(own, position);
+        continue;
+      }
+      const copy = (used.get(key) ?? 0) + 1;
+      used.set(key, copy);
+      const stem = `${database.stem}/${name.replace(/\//g, " ")}${copy > 1 ? ` (${copy})` : ""}`;
+      const properties = header
+        .slice(1)
+        .map((column, i) => [column.trim(), (row[i + 1] ?? "").replace(/\s*\n\s*/g, " ").trim()])
+        .filter(([column, value]) => column && value)
+        .map(([column, value]) => `${column}: ${value}`);
+      // Links in the row's cells are relative to the database's folder, as in the CSV.
+      const page: Entry = { ...entry("page", `${stem}.md`, ""), dir: database.dir, title: name, parent: database };
+      const tokens: LinkToken[] = [];
+      prepared.set(page, { markdown: prepareNotionMarkdown(`# ${name}\n\n${properties.join("\n")}`, tokens, { properties: true }).markdown, tokens });
+      index.byStem.set(keyOf(stem), page);
+      database.children.push(page);
+      entries.push(page);
+      rowPosition.set(page, position);
+      madeRows.add(page);
+    }
+  }
+  if (entries.length > MAX_IMPORT_NOTES) {
+    throw new Error(`This export has ${entries.length} pages and database rows. Import up to ${MAX_IMPORT_NOTES} at a time: export fewer pages from Notion.`);
+  }
   for (const item of entries) {
     const own = prepared.get(item);
     if (!own) continue;
@@ -427,17 +499,10 @@ export function planNotionImport(collectionName: string, files: readonly NotionF
   }
 
   // Sub-pages in the order their parent links them, then by name; a database's rows in table order.
-  const rowOrder = (database: Entry) => {
-    const names = (tables.get(database) ?? []).slice(1).map((row) => keyOf(row[0] ?? ""));
-    return (item: Entry) => {
-      const at = names.indexOf(keyOf(item.title));
-      return at < 0 ? Number.MAX_SAFE_INTEGER : at;
-    };
-  };
   const sortChildren = (item: Entry) => {
     const position =
       item.kind === "database"
-        ? rowOrder(item)
+        ? (child: Entry) => rowPosition.get(child) ?? Number.MAX_SAFE_INTEGER
         : (child: Entry) => {
             const at = item.linked.indexOf(child);
             return at < 0 ? Number.MAX_SAFE_INTEGER : at;
@@ -595,6 +660,7 @@ export function planNotionImport(collectionName: string, files: readonly NotionF
     tooLarge,
     leftOut,
     databases: order.filter((item) => item.kind === "database").length,
+    rowsWithoutPages: order.filter((item) => madeRows.has(item)).length,
     topLevel: keptTops.length,
   };
 }

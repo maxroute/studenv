@@ -201,6 +201,11 @@ export function NotionImportSection() {
             nested > 0 ? `, and ${nested} nested under them as in Notion` : ""
           }.`,
           plan.databases > 0 ? `${plural(plan.databases, "database")} become${plan.databases === 1 ? "s" : ""} a page with a table of its rows.` : "",
+          plan.rowsWithoutPages > 0
+            ? `${plural(plan.rowsWithoutPages, "database row")} came without ${plan.rowsWithoutPages === 1 ? "its" : "their"} own page, so ${
+                plan.rowsWithoutPages === 1 ? "it gets a page" : "each gets a page"
+              } showing only its properties. To bring what's written inside them, export again from Notion with “Include subpages” on.`
+            : "",
           plan.leftOut.length > 0
             ? `Your free plan has room for ${plural(plan.topLevel, "more item")}, so the other ${plural(plan.leftOut.length, "top-level page")} won't be imported; you'll see which.`
             : "",

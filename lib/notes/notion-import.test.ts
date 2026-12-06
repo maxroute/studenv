@@ -97,6 +97,7 @@ describe("Notion import: structure", () => {
         ["Tasks", "Biology Notes"],
         ["Read chapter 1", "Tasks"],
         ["Lab report", "Tasks"],
+        ["No page row", "Tasks"],
         ["Plants", "Biology Notes"],
       ],
     );
@@ -116,7 +117,7 @@ describe("Notion import: structure", () => {
   it("leaves out whole top-level pages past the free plan's room, and links to them become text", () => {
     const result = plan(EXPORT, { maxTopLevel: 1 });
     assert.deepEqual(result.pages.map((page) => page.title), ["Another Page"]);
-    assert.deepEqual(result.leftOut, [{ title: "Biology Notes", source: `${ROOT}.md`, pages: 6 }]);
+    assert.deepEqual(result.leftOut, [{ title: "Biology Notes", source: `${ROOT}.md`, pages: 7 }]);
     const another = byTitle(result.pages, "Another Page");
     assert.equal(mentions(another).length, 0);
     assert.ok(text(another).includes("Back to Biology Notes."));
@@ -179,12 +180,13 @@ describe("Notion import: databases", () => {
     const id = (title: string) => `note:${byTitle(pages, title).id}`;
     assert.deepEqual(
       mentions(tasks).map((attrs) => attrs?.ref),
-      [id("Read chapter 1"), id("Cells"), id("Lab report")],
+      [id("Read chapter 1"), id("Cells"), id("Lab report"), id("No page row")],
     );
     const all = text(tasks);
     assert.ok(all.includes('Pages 1-20, "key"'));
     assert.ok(all.includes("two lines ¦ pipe"));
-    assert.ok(all.includes("No page row"));
+    // A row the export has no page for gets one, linked like the others.
+    assert.ok(mentions(tasks).some((attrs) => attrs?.label === "No page row"));
   });
 
   it("lists a row's properties at the top of its page", () => {
@@ -212,6 +214,139 @@ describe("Notion import: databases", () => {
     const page = result.pages[0];
     assert.ok(JSON.stringify(page.doc).length < MAX_PAGE_BYTES);
     assert.equal(nodes(page).some((node) => node.type === "table"), false);
+  });
+});
+
+describe("Notion import: databases exported without their pages", () => {
+  const csvOnly: NotionFile[] = [
+    {
+      path: "Mission Database 3b1c14df820980c18decdce3fdfa7ce5_all.csv",
+      text:
+        "\uFEFFMission,DSA,Day,Projects\n" +
+        'Mission 0,,0,\n' +
+        'Mission 1,"Two Sum (#1) (https://app.notion.com/p/Two-Sum-1-3b7c14df820980d89dbae0fe0136f0ea?pvs=21), Add Two (#2) (https://app.notion.com/p/Add-Two-2-3b7c14df8209809f9615fdcd6e368905?pvs=21)",1,Untitled (https://app.notion.com/p/3b2c14df8209800ab4fdce5a2a86f492?pvs=21)\n' +
+        "Mission 1,,9,\n",
+    },
+  ];
+
+  it("gives every row a page of its properties, linked from the table", () => {
+    const result = plan(csvOnly);
+    assert.equal(result.rowsWithoutPages, 3);
+    const database = byTitle(result.pages, "Mission Database");
+    const rows = result.pages.filter((page) => page.parentId === database.id);
+    assert.deepEqual(rows.map((page) => page.title), ["Mission 0", "Mission 1", "Mission 1"]);
+    assert.deepEqual(
+      mentions(database).map((attrs) => attrs?.ref),
+      rows.map((page) => `note:${page.id}`),
+    );
+    const second = rows[1];
+    assert.ok(text(second).startsWith("DSA: Two Sum (#1), Add Two (#2)Day: 1Projects: Untitled"));
+    assert.ok(text(rows[2]).includes("Day: 9"));
+  });
+
+  it("turns app.notion.com links, with brackets in their names, into web links", () => {
+    const result = plan(csvOnly);
+    const second = result.pages.filter((page) => page.title === "Mission 1")[0];
+    const links = nodes(second)
+      .filter((node) => node.type === "text" && node.marks?.some((mark) => mark.type === "link"))
+      .map((node) => node.text);
+    assert.deepEqual(links, ["Two Sum (#1)", "Add Two (#2)", "Untitled"]);
+    assert.equal(text(second).includes("https://"), false);
+  });
+
+  it("shortens a long cell by its shown text without cutting a link", () => {
+    const many = Array.from({ length: 12 }, (_, i) => `Problem number ${i} (#${i}) (https://app.notion.com/p/Problem-${i}-3b7c14df820980d89dbae0fe0136f0e${i % 10}?pvs=21)`).join(", ");
+    const result = plan([{ path: "D 3b1c14df820980c18decdce3fdfa7ce5.csv", text: `Name,DSA\nRow,"${many}"\n` }]);
+    const table = byTitle(result.pages, "D");
+    assert.equal(text(table).includes("https://"), false);
+    assert.ok(text(table).includes("…"));
+    const links = nodes(table).filter((node) => node.type === "text" && node.marks?.some((mark) => mark.type === "link"));
+    assert.ok(links.length > 3 && links.length < 12);
+    for (const link of links) assert.match(link.text ?? "", /^Problem number \d+ \(#\d+\)$/);
+  });
+
+  it("makes pages only for the rows that came without one", () => {
+    assert.equal(plan().rowsWithoutPages, 1);
+  });
+});
+
+describe("Notion import: folders named without their page's id", () => {
+  // Newer exports name a page's folder "Title/", not "Title <id>/".
+  const ROOT_PAGE = "🏛 PROJECT OLYMPUS 3b1c14df820980d28dcde03bb89ab7c6";
+  const files: NotionFile[] = [
+    { path: `${ROOT_PAGE}.md`, text: `# 🏛 PROJECT OLYMPUS\n\n[🎯 Missions](${enc("🏛 PROJECT OLYMPUS/🎯 Missions 3b1c14df8209805489faeee78c12f2c6.md")})` },
+    { path: "🏛 PROJECT OLYMPUS/🎯 Missions 3b1c14df8209805489faeee78c12f2c6.md", text: `# 🎯 Missions\n\n[Mission Database](${enc("🎯 Missions/Mission Database 3b1c14df820980c18decdce3fdfa7ce5.csv")})` },
+    { path: "🏛 PROJECT OLYMPUS/🎯 Missions/Mission Database 3b1c14df820980c18decdce3fdfa7ce5_all.csv", text: "Mission,Day\nMission 1,1\n" },
+    { path: "🏛 PROJECT OLYMPUS/🎯 Missions/Mission Database/Mission 1 3b1c14df820980cbae66e8161555fa1e.md", text: "# Mission 1\n\nDay: 1\n\nWork." },
+    { path: "🏛 PROJECT OLYMPUS/🧠 DSA 3b7c14df820980efba41e00286d34d38_all.csv", text: "Name,mission\nMove Zeroes — #283,Mission 1\n" },
+    {
+      path: "🏛 PROJECT OLYMPUS/🧠 DSA/Move Zeroes — #283 3b7c14df82098031be5cdad8688a5cff.md",
+      text: `# Move Zeroes — #283\n\nmission: Mission 1 (../${enc("🎯 Missions/Mission Database/Mission 1 3b1c14df820980cbae66e8161555fa1e.md")})`,
+    },
+  ];
+
+  it("nests each page under the page or database its folder is named after", () => {
+    const result = plan(files);
+    const parentOf = (title: string) => {
+      const parentId = byTitle(result.pages, title).parentId;
+      return parentId ? result.pages.find((page) => page.id === parentId)?.title : null;
+    };
+    assert.equal(result.topLevel, 1);
+    assert.equal(parentOf("🏛 PROJECT OLYMPUS"), null);
+    assert.equal(parentOf("🎯 Missions"), "🏛 PROJECT OLYMPUS");
+    assert.equal(parentOf("Mission Database"), "🎯 Missions");
+    assert.equal(parentOf("Mission 1"), "Mission Database");
+    assert.equal(parentOf("🧠 DSA"), "🏛 PROJECT OLYMPUS");
+    assert.equal(parentOf("Move Zeroes — #283"), "🧠 DSA");
+    assert.equal(result.rowsWithoutPages, 0);
+    assert.deepEqual(mentions(byTitle(result.pages, "Move Zeroes — #283")).map((attrs) => attrs?.ref), [`note:${byTitle(result.pages, "Mission 1").id}`]);
+  });
+
+  it("links cells and pages whose paths keep a name's brackets and #", () => {
+    const concat = "Concatenation of Array (#1929) 3b7c14df820980d89dbae0fe0136f0ea";
+    // Notion leaves "(", ")" and "#" unescaped in these paths.
+    const path = `${enc("🧠 DSA/Concatenation of Array ")}(#1929)%203b7c14df820980d89dbae0fe0136f0ea.md`;
+    const result = plan([
+      { path: "🏛 PROJECT OLYMPUS/Missions 3b1c14df820980c18decdce3fdfa7ce5_all.csv", text: `Mission,DSA\nMission 1,"Concatenation of Array (#1929) (${path}), Move Zeroes (x.md)"\n` },
+      { path: `🏛 PROJECT OLYMPUS/Notes 3b1c14df820980d28dcde03bb89ab7c7.md`, text: `# Notes\n\nSee [Concatenation of Array (#1929)](${path}).` },
+      { path: `🏛 PROJECT OLYMPUS/🧠 DSA/${concat}.md`, text: "# Concatenation of Array (#1929)\n\nEasy." },
+    ]);
+    const target = `note:${byTitle(result.pages, "Concatenation of Array (#1929)").id}`;
+    for (const title of ["Missions", "Notes"]) {
+      const page = byTitle(result.pages, title);
+      assert.ok(mentions(page).some((attrs) => attrs?.ref === target), `${title} doesn't link to the problem`);
+      assert.equal(text(page).includes("%"), false, `${title} shows a raw path`);
+    }
+  });
+});
+
+describe("Notion import: a page of links to other pages", () => {
+  const OLYMPUS = "🏛 PROJECT OLYMPUS 3b1c14df820980d28dcde03bb89ab7c6";
+  const page = (links: string) => ({ path: `${OLYMPUS}.md`, text: `# 🏛 PROJECT OLYMPUS\n\nTarget: Offer Letter\n\n${links}` });
+  const SYSTEM = "[**⚙ SYSTEM**\n](https://app.notion.com/p/SYSTEM-3b1c14df8209800284c3ffb09ec0125c?pvs=21)";
+  const DSA = "[ 🧠 DSA](https://app.notion.com/p/3b7c14df820980efba41e00286d34d38?pvs=21)";
+
+  it("keeps a link whose text Notion broke onto two lines, bold and without its stars", () => {
+    const result = plan([page(`${SYSTEM}\n\n${DSA}`)]);
+    const root = byTitle(result.pages, "🏛 PROJECT OLYMPUS");
+    assert.equal(text(root).includes("*"), false);
+    assert.equal(text(root).includes("https://"), false);
+    const system = nodes(root).find((node) => node.text === "⚙ SYSTEM");
+    assert.ok(system, "no ⚙ SYSTEM text");
+    assert.deepEqual(system.marks?.map((mark) => mark.type).sort(), ["bold", "link"]);
+  });
+
+  it("links to a page that is in the export inside Studenv, by its Notion id", () => {
+    const result = plan([
+      page(`${SYSTEM}\n\n${DSA}`),
+      { path: `${OLYMPUS}/⚙ SYSTEM 3b1c14df8209800284c3ffb09ec0125c.md`, text: "# ⚙ SYSTEM\n\nRules." },
+      { path: "🧠 DSA 3b7c14df820980efba41e00286d34d38.csv", text: "Name\nTwo Sum\n" },
+    ]);
+    const root = byTitle(result.pages, "🏛 PROJECT OLYMPUS");
+    assert.deepEqual(
+      mentions(root).map((attrs) => attrs?.ref),
+      [`note:${byTitle(result.pages, "⚙ SYSTEM").id}`, `note:${byTitle(result.pages, "🧠 DSA").id}`],
+    );
   });
 });
 
