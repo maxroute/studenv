@@ -8,20 +8,21 @@ import {
   Clock3,
   ExternalLink,
   Gauge,
-  MonitorUp,
   SkipBack,
   SkipForward,
   RotateCcw,
   Captions,
   RotateCw,
   Maximize2,
-  Minimize2,
   Pause,
   Play,
   Sparkles,
   Volume2,
   VolumeX,
   X,
+  Maximize,
+  Minimize,
+  PictureInPicture2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import toast from "react-hot-toast";
@@ -1611,7 +1612,7 @@ export function VideoPlayerOverlay() {
                       title="Background playback"
                       type="button"
                     >
-                      <Minimize2 size={18} />
+                      <PictureInPicture2 size={18} />
                     </button>
 
                     <button
@@ -1621,7 +1622,7 @@ export function VideoPlayerOverlay() {
                       title={isStageFullscreen ? "Exit full screen" : "Full screen"}
                       type="button"
                     >
-                      <MonitorUp size={18} />
+                      {isStageFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
                     </button>
                   </div>
                 </div>
@@ -1694,7 +1695,7 @@ export function VideoPlayerOverlay() {
                 onClick={minimizePlayer}
                 type="button"
               >
-                <Minimize2 size={16} />
+                <PictureInPicture2 size={16} />
               </button>
               <button
                 aria-label="Close player"
