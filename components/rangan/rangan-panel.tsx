@@ -219,6 +219,8 @@ export function RanganPanel() {
   // Closing the panel ends voice typing or voice mode: the microphone is never left on.
   useEffect(() => () => stopVoice(), []);
   const loadingConversation = useRanganStore((state) => state.loadingConversation);
+  const file = useRanganStore((state) => state.file);
+  const setFile = useRanganStore((state) => state.setFile);
   const followUp = useRanganStore((state) => state.followUp);
 
   // "Add X to it" about a saved page or board: open it, wait until it is on screen, then ask again there.
@@ -283,7 +285,8 @@ export function RanganPanel() {
   /** A study tool from the chips: on the open page, or picked from the library. */
   const startStudy = (action: StudyAction) => {
     setShowHistory(false);
-    if (currentNoteId) runStudy(action, { ref: `note:${currentNoteId}`, title: action === "summarize" ? "this page" : useOpenPage.getState().page?.title || "this page" });
+    if (file) runStudy(action, file);
+    else if (currentNoteId) runStudy(action, { ref: `note:${currentNoteId}`, title: action === "summarize" ? "this page" : useOpenPage.getState().page?.title || "this page" });
     else setStudy({ step: "pick", action });
   };
 
@@ -339,7 +342,7 @@ export function RanganPanel() {
       return;
     }
     // "What should I explore next?" gets a card built from the page in front of the student.
-    if (isExploreRequest(question)) void explore(currentNoteId ? `note:${currentNoteId}` : undefined, question);
+    if (!file && isExploreRequest(question)) void explore(currentNoteId ? `note:${currentNoteId}` : undefined, question);
     else void ask(question);
   };
 
@@ -530,6 +533,14 @@ export function RanganPanel() {
         >
           <RanganVoiceProblem />
           <RanganVoiceBar />
+          {file ? (
+            <p className="rangan-file">
+              <span>Looking at: {file.title}</span>
+              <button type="button" onClick={() => setFile(null)} aria-label="Stop looking at this file" title="Stop looking at this file">
+                <X size={13} aria-hidden />
+              </button>
+            </p>
+          ) : null}
           {!spent && voiceMode !== "conversation" && !study ? (
             <div className="rangan-chips" role="group" aria-label="Study tools">
               {(["summarize", "quiz", "flashcards"] as const).map((action) => (
@@ -539,7 +550,7 @@ export function RanganPanel() {
                   className="rangan-chip"
                   disabled={pending}
                   onClick={() => startStudy(action)}
-                  title={currentNoteId ? `${STUDY_ACTION_LABEL[action]} this page` : `${STUDY_ACTION_LABEL[action]}: pick from your library`}
+                  title={file ? `${STUDY_ACTION_LABEL[action]} this file` : currentNoteId ? `${STUDY_ACTION_LABEL[action]} this page` : `${STUDY_ACTION_LABEL[action]}: pick from your library`}
                 >
                   {action === "summarize" ? <ListTree size={14} aria-hidden /> : action === "quiz" ? <ListChecks size={14} aria-hidden /> : <Layers size={14} aria-hidden />} {STUDY_ACTION_LABEL[action]}
                 </button>

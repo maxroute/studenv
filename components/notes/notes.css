@@ -2210,10 +2210,28 @@
 .file-actions {
   position: fixed;
   right: 16px;
-  bottom: calc(16px + env(safe-area-inset-bottom));
+  /* Clear of the viewers' toolbars. */
+  bottom: calc(88px + env(safe-area-inset-bottom));
   z-index: 11999;
+}
+
+.file-actions > summary {
+  list-style: none;
+}
+
+.file-actions > summary::-webkit-details-marker {
+  display: none;
+}
+
+.file-actions-list {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
   display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 8px;
+  white-space: nowrap;
 }
 
 .file-note-button {

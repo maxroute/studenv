@@ -872,12 +872,47 @@ export function createRanganService(deps: RanganDeps) {
     return { kind: "board-edit", boardRef: `workspace:${ref.id}`, summary: plan.summary, changes: plan.changes, provider: result.provider, usage, citations: [], support: { checked: true, removed: 0 } };
   }
 
+  /**
+   * A question about the PDF or video open in a viewer. Only that file is read:
+   * no library or web search, so another file with a similar name can't slip in.
+   */
+  async function askFile(userId: string, input: RanganAskInput, fileRef: string): Promise<RanganReply> {
+    const ref = parseRef(fileRef);
+    if (!ref || ref.type !== "asset") throw badRef();
+    // Found and owned before a question is used.
+    const source = (await deps.loadSource(userId, "pdf", ref.id)) ?? (await deps.loadSource(userId, "transcript", ref.id));
+    if (!source || source.passages.length === 0) {
+      throw Object.assign(new Error("Rangan can't read this file yet: it has no text or transcript."), { status: 404 });
+    }
+    return withQuestion(userId, async (usage) => {
+      // The parts that match the question; for a broad one ("explain this"), parts from all through it.
+      const matching = pickOpenPassages(source.passages, input.question, null, MAX_CONTEXT_PASSAGES);
+      const passages = matching.length >= 3 ? matching : samplePassages(source.passages).selected;
+      const instruction = [
+        `The student has "${source.title}" open and is asking about it.`,
+        "Answer from these passages of that file only, citing them like [1].",
+        "If they don't cover the question, say the file doesn't seem to cover it.",
+      ].join(" ");
+      const result = await deps.complete(
+        [
+          { role: "system", content: RANGAN_SYSTEM_PROMPT },
+          ...(input.history ?? []),
+          { role: "user", content: `${buildLibraryContext(passages)}\n\n${instruction}\n\nQuestion: ${input.question}` },
+        ],
+        { maxTokens: 1_600 },
+      );
+      const { answer, support } = await checkSupport(withoutBeyondCitations(normalizeCitationMarks(result.text)), passages);
+      return { answer, provider: result.provider, usage, citations: citationsFor(answer, passages), support };
+    });
+  }
+
   async function ask(userId: string, input: RanganAskInput): Promise<RanganReply> {
     // A chosen model is tried first on every model call this answer makes.
     if (input.model) {
       const { model, ...rest } = input;
       return createRanganService({ ...deps, complete: (messages, options) => deps.complete(messages, { ...options, prefer: model }) }).ask(userId, rest);
     }
+    if (input.file && !input.focus) return askFile(userId, input, input.file.ref);
     // "Hello", "thanks", "what's your name": answered at once, with no search and no question used.
     const talk = input.focus ? null : smallTalk(input.question);
     if (talk) {
