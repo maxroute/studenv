@@ -7285,3 +7285,30 @@ body.shelf-scroll-locked {
 .focus-timer-ring.zen-size-l .focus-timer-time { font-size: min(96px, 20vw, 12vh) !important; }
 .focus-timer-ring.zen-size-xl .focus-timer-time { font-size: min(136px, 23vw, 14vh) !important; }
 .focus-timer-ring.zen-size-xxl .focus-timer-time { font-size: min(190px, 25vw, 17vh) !important; }
+
+/* Player, side by side with its details (see the 1023px rules for stacked). */
+@media (min-width: 1024px) {
+  .playback-card.expanded {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  /* A short window shrinks the video instead of cutting off its controls. */
+  .playback-card.expanded .playback-stage-frame {
+    min-height: 0;
+  }
+}
+
+/* The window buttons keep one place, however long the title is. */
+@media (min-width: 761px) {
+  .playback-card.expanded .playback-side-top .playback-copy {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+
+  .playback-card.expanded .playback-side-top .playback-window-actions {
+    flex: none;
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+}
