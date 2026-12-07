@@ -7420,3 +7420,36 @@ body.shelf-scroll-locked {
   min-height: 0;
   flex: none;
 }
+
+.player-notes-choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.player-notes-choose p {
+  width: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.player-notes-choose button:not(.player-notes-start) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border2);
+  border-radius: 999px;
+  background: transparent;
+  padding: 7px 12px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.player-notes:has(.player-notes-choose) {
+  min-height: 0;
+  flex: none;
+}

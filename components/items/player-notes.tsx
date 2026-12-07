@@ -6,8 +6,9 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { usePathname } from "next/navigation";
 import useSWR from "swr";
 import toast from "react-hot-toast";
-import { FilePlus2, Pin, Sparkles } from "lucide-react";
+import { FileInput, FilePlus2, Pin, Sparkles } from "lucide-react";
 import { NoteView, type NoteListEntry } from "@/components/notes/notes-app";
+import { addFileToChosenPage, createPageForFile } from "@/lib/client/add-file-to-page";
 import { useOpenPage } from "@/hooks/use-open-page";
 import { useRanganStore } from "@/hooks/use-rangan-store";
 import { itemPdfAssetId } from "@/lib/client/pdf-asset";
@@ -66,11 +67,14 @@ export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
   // Leaving the video, Rangan stops looking at it.
   useEffect(() => () => useRanganStore.getState().setFile(null), [fileRef]);
 
-  async function startNotes() {
+  async function putOnPage(work: () => Promise<unknown>) {
     setBusy(true);
-    const response = await fetch(`/api/${type === "item" ? "items" : "assets"}/${encodeURIComponent(id)}/page`, { method: "POST" }).catch(() => null);
-    if (!response?.ok) toast.error("The page could not be made.");
-    await files.mutate();
+    try {
+      await work();
+      await files.mutate();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "That didn't work. Please try again.");
+    }
     setBusy(false);
   }
 
@@ -140,9 +144,15 @@ export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
           <NoteView key={noteId} noteId={noteId} notes={notes.data ?? []} onSaved={() => void notes.mutate()} embedded />
         </div>
       ) : (
-        <button type="button" className="player-notes-start" disabled={busy} onClick={() => void startNotes()}>
-          <FilePlus2 size={16} aria-hidden="true" /> Start notes
-        </button>
+        <div className="player-notes-choose">
+          <p>This video isn&apos;t on a page yet.</p>
+          <button type="button" className="player-notes-start" disabled={busy} onClick={() => void putOnPage(() => createPageForFile(fileRef))}>
+            <FilePlus2 size={16} aria-hidden="true" /> New page
+          </button>
+          <button type="button" disabled={busy} onClick={() => void putOnPage(() => addFileToChosenPage(fileRef))}>
+            <FileInput size={16} aria-hidden="true" /> Add to a page…
+          </button>
+        </div>
       )}
     </section>
   );

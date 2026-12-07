@@ -2333,3 +2333,8 @@ body.file-note-open .playback-video-minimize {
 body:has(.playback-card.expanded) .file-actions {
   bottom: calc(16px + env(safe-area-inset-bottom));
 }
+
+/* The page picker opens over a file viewer or the video player. */
+body:has([data-file-viewer]) .notes-dialog-backdrop {
+  z-index: 13700;
+}
