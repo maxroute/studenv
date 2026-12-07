@@ -7313,3 +7313,38 @@ body.shelf-scroll-locked {
     flex-wrap: nowrap;
   }
 }
+
+/* The player's window buttons sit in its top-right corner, like any window's. */
+.playback-card.expanded .playback-side-panel {
+  position: static; /* so the buttons are placed against the card, not clipped by this scroller */
+}
+
+.playback-card.expanded .playback-side-top .playback-window-actions {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  width: auto;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+/* The pills beside them wrap before they reach the buttons. */
+.playback-card.expanded .playback-stage-meta {
+  min-height: 42px;
+  align-items: center;
+  padding-right: 150px;
+}
+
+@media (min-width: 1024px) {
+  .playback-card.expanded .playback-stage-meta {
+    padding-right: 0;
+  }
+
+  /* Side by side, the details start below the buttons. */
+  .playback-card.expanded .playback-side-panel {
+    padding-top: 48px;
+  }
+}
