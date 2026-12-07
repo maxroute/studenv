@@ -2,14 +2,7 @@
 
 import { PageLoader } from "@/components/ui/page-loader";
 import { useMemo } from "react";
-import {
-  Flame,
-  Lock,
-  Medal,
-  Sparkles,
-  AlertCircle,
-  Trophy,
-} from "lucide-react";
+import { Flame, Lock, Medal, AlertCircle, Trophy, Waves, Loader } from "lucide-react";
 import useSWR from "swr";
 
 // Throws on failure so SWR keeps the last good stats during a failed refresh
@@ -58,7 +51,7 @@ export default function AchievementsPage() {
         done: totals.sessions >= 1,
       },
       {
-        icon: Sparkles,
+        icon: Waves,
         name: "Deep Diver",
         desc: "Complete 10 focus sessions.",
         progress: Math.min(100, (totals.sessions / 10) * 100),
@@ -143,7 +136,7 @@ export default function AchievementsPage() {
             {
               label: "In Progress",
               value: inProgress.length,
-              icon: Sparkles,
+              icon: Loader,
               iconClass: "bg-[rgba(26,158,117,0.15)] text-[#1a9e75]",
             },
             {

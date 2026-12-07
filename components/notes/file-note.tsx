@@ -5,9 +5,11 @@ import "./notes.css";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
-import { FileText, Sparkles } from "lucide-react";
+import { FileInput, FilePlus2, FileText, BookOpen } from "lucide-react";
+import { RanganLogo } from "@/components/rangan/rangan-launcher";
 import toast from "react-hot-toast";
 import { useRanganStore } from "@/hooks/use-rangan-store";
+import { addFileToChosenPage, createPageForFile } from "@/lib/client/add-file-to-page";
 import { itemPdfAssetId } from "@/lib/client/pdf-asset";
 import { useNotePanelStore } from "@/hooks/use-note-panel-store";
 import { NotePanel } from "./note-panel";
@@ -33,10 +35,11 @@ async function readableAsset(fileRef: string, kind: string): Promise<string | nu
  * In a file viewer, one Study button: Rangan, looking at this file only, and
  * the file's page beside it when it has one.
  */
-export function FileNote({ fileRef }: { fileRef: string }) {
-  const { data } = useSWR("/api/library/files", listFiles);
-  const file = data?.find((entry) => entry.ref === fileRef);
-  const page = file?.usedIn.find((use) => use.type === "page");
+export function FileNote({ fileRef, title, notes = true }: { fileRef: string; /** For a PDF the Library lists under its saved item. */ title?: string; notes?: boolean }) {
+  const { data, mutate } = useSWR("/api/library/files", listFiles);
+  const listed = data?.find((entry) => entry.ref === fileRef);
+  const file: FileUse | undefined = listed ?? (data && title ? { ref: fileRef, title, kind: "pdf", usedIn: [] } : undefined);
+  const page = notes ? file?.usedIn.find((use) => use.type === "page") : undefined;
   const readable = file?.kind === "pdf" || file?.kind === "video";
   const open = useNotePanelStore((state) => state.noteId !== null);
   const openPage = useNotePanelStore((state) => state.open);
@@ -70,7 +73,18 @@ export function FileNote({ fileRef }: { fileRef: string }) {
     store.openPanel();
   }
 
-  if (!file || (!page && !readable)) return null;
+  async function putOnPage(work: () => Promise<unknown>) {
+    try {
+      await work();
+      await mutate();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "That didn't work. Please try again.");
+    }
+  }
+
+  // A Library file on no page can get one, or join one.
+  const loose = notes && listed && !page;
+  if (!file || (!page && !readable && !loose)) return null;
   return createPortal(
     open ? (
       <NotePanel />
@@ -83,15 +97,27 @@ export function FileNote({ fileRef }: { fileRef: string }) {
         }}
       >
         <summary className="file-note-button">
-          <Sparkles size={18} aria-hidden="true" />
+          <BookOpen size={18} aria-hidden="true" />
           {preparing ? "Reading…" : "Study"}
         </summary>
         <div className="file-actions-list">
           {readable ? (
             <button type="button" className="file-note-button" disabled={preparing} onClick={() => void askRangan(file.title, file.kind)}>
-              <Sparkles size={18} aria-hidden="true" />
+              <RanganLogo size={18} />
               Ask Rangan
             </button>
+          ) : null}
+          {loose ? (
+            <>
+              <button type="button" className="file-note-button" onClick={() => void putOnPage(() => createPageForFile(fileRef))}>
+                <FilePlus2 size={18} aria-hidden="true" />
+                New page for notes
+              </button>
+              <button type="button" className="file-note-button" onClick={() => void putOnPage(() => addFileToChosenPage(fileRef))}>
+                <FileInput size={18} aria-hidden="true" />
+                Add to a page…
+              </button>
+            </>
           ) : null}
           {page ? (
             <button type="button" className="file-note-button" onClick={() => openPage(page.id)} aria-label={`Open the page ${page.title}`} title={page.title}>

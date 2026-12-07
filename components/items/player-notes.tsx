@@ -6,9 +6,11 @@ import { useEffect, useState, type MouseEvent } from "react";
 import { usePathname } from "next/navigation";
 import useSWR from "swr";
 import toast from "react-hot-toast";
-import { FileInput, FilePlus2, Pin, Sparkles } from "lucide-react";
+import { FileInput, FilePlus2, Pin } from "lucide-react";
+import { RanganLogo } from "@/components/rangan/rangan-launcher";
 import { NoteView, type NoteListEntry } from "@/components/notes/notes-app";
 import { addFileToChosenPage, createPageForFile } from "@/lib/client/add-file-to-page";
+import { useBorrowedNote } from "@/hooks/use-borrowed-note";
 import { useOpenPage } from "@/hooks/use-open-page";
 import { useRanganStore } from "@/hooks/use-rangan-store";
 import { itemPdfAssetId } from "@/lib/client/pdf-asset";
@@ -59,9 +61,29 @@ export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
   const noteId = file?.usedIn.find((use) => use.type === "page")?.id ?? null;
   const notes = useSWR<NoteListEntry[]>(noteId ? "/api/notes" : null, getData);
   const [busy, setBusy] = useState(false);
-  // Opened from this very page: it is already behind the player, and a second
-  // editor of it would save over the first. Pins go into the one behind.
+  // Opened from this very page: it is saved, then steps aside while the player
+  // edits it, so the notes are here and there is still only one editor.
   const behind = usePathname() === `/notes/${noteId}`;
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!noteId) return;
+    if (!behind) {
+      setReady(true);
+      return;
+    }
+    let active = true;
+    const open = useOpenPage.getState().page;
+    void Promise.resolve(open?.noteId === noteId ? open.saveNow() : undefined).finally(() => {
+      if (!active) return;
+      useBorrowedNote.setState({ noteId });
+      setReady(true);
+    });
+    return () => {
+      active = false;
+      setReady(false);
+      useBorrowedNote.setState({ noteId: null });
+    };
+  }, [behind, noteId]);
   const [type, id] = fileRef.split(":");
 
   // Leaving the video, Rangan stops looking at it.
@@ -126,6 +148,8 @@ export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
   if (!file) return null;
   return (
     <section className="player-notes" aria-label="Notes for this video">
+      {/* The page's own copy of this video would only repeat the player. */}
+      {videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId) ? <style>{`.player-notes-body [data-embed]:has(iframe[src*="/embed/${videoId}"]) { display: none; }`}</style> : null}
       <div className="player-notes-bar">
         <strong>Notes</strong>
         {noteId && videoId ? (
@@ -134,15 +158,15 @@ export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
           </button>
         ) : null}
         <button type="button" disabled={busy} onClick={() => void askRangan(file.title)}>
-          <Sparkles size={14} aria-hidden="true" /> Ask Rangan
+          <RanganLogo size={14} /> Ask Rangan
         </button>
       </div>
-      {noteId && behind ? (
-        <p className="player-notes-behind">These notes are the page behind the player. Pins are added to it; minimise the video to write.</p>
-      ) : noteId ? (
+      {noteId && ready ? (
         <div className="player-notes-body" onClickCapture={onClick}>
           <NoteView key={noteId} noteId={noteId} notes={notes.data ?? []} onSaved={() => void notes.mutate()} embedded />
         </div>
+      ) : noteId ? (
+        <p className="player-notes-behind">Opening your notes…</p>
       ) : (
         <div className="player-notes-choose">
           <p>This video isn&apos;t on a page yet.</p>

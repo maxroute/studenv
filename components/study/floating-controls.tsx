@@ -1,27 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
-import {
-  Mic,
-  MicOff,
-  Video,
-  VideoOff,
-  Phone,
-  PhoneOff,
-  PictureInPicture,
-  Maximize2,
-  Minimize2,
-  Settings,
-  Volume2,
-  Grid,
-  Sparkles,
-  BarChart2,
-  HelpCircle,
-  X,
-  ChevronUp,
-  Check,
-  Radio,
-  Monitor,
-} from "lucide-react";
+import { Mic, MicOff, Video, VideoOff, Phone, PhoneOff, PictureInPicture, Maximize2, Minimize2, Settings, Volume2, Grid, BarChart2, HelpCircle, X, ChevronUp, Check, Radio, Monitor, SlidersHorizontal, Droplet, Sun } from "lucide-react";
 import { RoomStateStore, useRoomState } from "./room-state-store";
 
 type FloatingControlsProps = {
@@ -175,7 +154,7 @@ export const FloatingControls: React.FC<FloatingControlsProps> = React.memo(({
               onClick={() => setActiveTab("effects")}
               className={`tab-btn ${activeTab === "effects" ? "active" : ""}`}
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>Effects</span>
             </button>
             <button
@@ -294,14 +273,14 @@ export const FloatingControls: React.FC<FloatingControlsProps> = React.memo(({
                     onClick={() => store.set("backgroundEffect", "blur")}
                     className={`effect-btn ${backgroundEffect === "blur" ? "active" : ""}`}
                   >
-                    <Sparkles className="w-4 h-4 mr-2" />
+                    <Droplet className="w-4 h-4 mr-2" />
                     <span>Background Blur</span>
                   </button>
                   <button
                     onClick={() => store.set("backgroundEffect", "vintage")}
                     className={`effect-btn ${backgroundEffect === "vintage" ? "active" : ""}`}
                   >
-                    <Sparkles className="w-4 h-4 mr-2" />
+                    <Sun className="w-4 h-4 mr-2" />
                     <span>Warm Vintage</span>
                   </button>
                 </div>

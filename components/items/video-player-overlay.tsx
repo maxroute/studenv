@@ -2,26 +2,7 @@
 
 import clsx from "clsx";
 import { PlayerNotes } from "@/components/items/player-notes";
-import {
-  CheckCircle2,
-  ExternalLink,
-  Gauge,
-  SkipBack,
-  SkipForward,
-  RotateCcw,
-  Captions,
-  RotateCw,
-  Maximize2,
-  Pause,
-  Play,
-  Sparkles,
-  Volume2,
-  VolumeX,
-  X,
-  Maximize,
-  Minimize,
-  PictureInPicture2,
-} from "lucide-react";
+import { CheckCircle2, ExternalLink, Gauge, SkipBack, SkipForward, RotateCcw, Captions, RotateCw, Maximize2, Pause, Play, Volume2, VolumeX, X, Maximize, Minimize, PictureInPicture2, Info } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import toast from "react-hot-toast";
 import { useItems } from "@/hooks/useItems";
@@ -1831,7 +1812,7 @@ export function VideoPlayerOverlay() {
 
           {useIframeFallback ? (
             <div className="playback-system-note">
-              <Sparkles size={16} />
+              <Info size={16} />
               <span>Fallback mode keeps the video available, but precise progress syncing depends on the YouTube API.</span>
             </div>
           ) : null}
