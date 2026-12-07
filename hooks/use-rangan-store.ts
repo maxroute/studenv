@@ -43,9 +43,12 @@ function videoFrom(value: unknown): { video?: { videoId: string; title: string; 
     : {};
 }
 
+/** The PDF or video open in a viewer; questions are answered from it alone. */
+export type RanganFile = { ref: string; title: string };
+
 /** What a turn asked for, so a failed one can be sent again exactly. */
 export type RanganRequest =
-  | { kind: "ask"; question: string; focus?: { text: string; title?: string }; command?: AskCommand }
+  | { kind: "ask"; question: string; focus?: { text: string; title?: string }; command?: AskCommand; file?: RanganFile }
   | { kind: "summarize"; ref: string; label: string }
   | { kind: "plan"; request: string }
   /** "What should I explore next?" from a page (`note:<id>`), or from the latest page when none is open. */
@@ -114,6 +117,9 @@ type RanganState = {
    * `broadcast: false` is for a count that came from another tab.
    */
   applyUsage: (incoming: unknown, broadcast?: boolean) => void;
+  /** The file Rangan is looking at (null: none), and how a viewer sets it. */
+  file: RanganFile | null;
+  setFile: (file: RanganFile | null) => void;
   ask: (question: string) => Promise<void>;
   /** "Explain this": opens the panel and asks about text selected on a page. */
   explain: (text: string, title?: string) => Promise<void>;
@@ -243,10 +249,10 @@ export const useRanganStore = create<RanganState>((set, get) => {
     };
 
     // The open board or page as it is right now, so Rangan can add to it or change it when asked.
-    const board = request.kind === "ask" && !request.focus ? openBoard() : null;
+    const board = request.kind === "ask" && !request.focus && !request.file ? openBoard() : null;
     const boardPlanned = board ? openBoardSummary() : null;
     const boardItems = new Map(board ? useWorkspaceStore.getState().items.map((item) => [item.id, item] as const) : []);
-    const open = request.kind === "ask" && !request.focus && !board ? useOpenPage.getState().page : null;
+    const open = request.kind === "ask" && !request.focus && !request.file && !board ? useOpenPage.getState().page : null;
     const planned = open ? pageBlocks(open.editor) : null;
     const selection = open ? pageSelection(open.editor) : null;
 
@@ -280,6 +286,7 @@ export const useRanganStore = create<RanganState>((set, get) => {
                 ...(recentMade ? { made: recentMade.made } : {}),
                 ...(history.length ? { history } : {}),
                 ...(current.focus ? { focus: current.focus } : {}),
+                ...(current.file ? { file: { ref: current.file.ref } } : {}),
                 ...(open && planned ? { page: { ref: `note:${open.noteId}`, title: open.title.slice(0, 500), blocks: planned, ...(selection ? { selection } : {}) } } : {}),
                 ...(board && boardPlanned
                   ? {
@@ -602,9 +609,17 @@ export const useRanganStore = create<RanganState>((set, get) => {
         // The count is a hint; the server enforces the allowance either way.
       }
     },
+    file: null,
+    setFile: (file) => set({ file }),
     ask: async (raw) => {
       const question = raw.trim();
       if (!question) return;
+      // With a file open, a plain question is about that file; commands still do what they say.
+      const file = get().file;
+      if (file && !parseCommand(question)) {
+        await run({ kind: "ask", question: question.slice(0, 2_000), file });
+        return;
+      }
       // A command says what to do: "/plan …" plans, "/note …" writes a page, and so on.
       const parsed = parseCommand(question);
       if (parsed?.command === "plan") {

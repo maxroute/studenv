@@ -2,11 +2,13 @@
 
 import "./notes.css";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
-import { useRouter } from "next/navigation";
-import { FileText, Layers } from "lucide-react";
+import { FileText, Sparkles } from "lucide-react";
+import toast from "react-hot-toast";
+import { useRanganStore } from "@/hooks/use-rangan-store";
+import { itemPdfAssetId } from "@/lib/client/pdf-asset";
 import { useNotePanelStore } from "@/hooks/use-note-panel-store";
 import { NotePanel } from "./note-panel";
 
@@ -19,54 +21,86 @@ async function listFiles(url: string): Promise<FileUse[]> {
   return json.data;
 }
 
+/** The stored file behind a viewer's reference, with a video's transcript fetched; null when there is none. */
+async function readableAsset(fileRef: string, kind: string): Promise<string | null> {
+  const [type, id] = fileRef.split(":");
+  const assetId = type === "asset" ? id : await itemPdfAssetId(id);
+  if (assetId && kind === "video") await fetch(`/api/assets/${encodeURIComponent(assetId)}/transcript`, { method: "POST" }).catch(() => null);
+  return assetId ?? null;
+}
+
 /**
- * In a file viewer: when the file is on a page, a button that opens that page
- * beside it, so the file and the notes can be worked on together.
+ * In a file viewer, one Study button: Rangan, looking at this file only, and
+ * the file's page beside it when it has one.
  */
-export function FileNote({ fileRef, onLeave }: { fileRef: string; onLeave?: () => void }) {
+export function FileNote({ fileRef }: { fileRef: string }) {
   const { data } = useSWR("/api/library/files", listFiles);
-  const router = useRouter();
   const file = data?.find((entry) => entry.ref === fileRef);
   const page = file?.usedIn.find((use) => use.type === "page");
-  // Quizzes and flashcards are made from a file's text: PDFs and videos with a transcript.
-  const studyable = file?.kind === "pdf" || file?.kind === "video";
+  const readable = file?.kind === "pdf" || file?.kind === "video";
   const open = useNotePanelStore((state) => state.noteId !== null);
   const openPage = useNotePanelStore((state) => state.open);
   const close = useNotePanelStore((state) => state.close);
+  const [preparing, setPreparing] = useState(false);
 
   // The viewer makes room while the page is open.
   useEffect(() => {
     document.body.classList.toggle("file-note-open", open);
     return () => document.body.classList.remove("file-note-open");
   }, [open]);
-  // Leaving the file closes its page.
-  useEffect(() => close, [close, fileRef]);
+  // Leaving the file closes its page, and Rangan stops looking at it.
+  useEffect(
+    () => () => {
+      close();
+      useRanganStore.getState().setFile(null);
+    },
+    [close, fileRef],
+  );
 
-  function study() {
-    if (!file) return;
-    onLeave?.();
-    router.push(`/flashcards?${new URLSearchParams({ make: fileRef, q: file.title })}`);
+  async function askRangan(title: string, kind: string) {
+    setPreparing(true);
+    const assetId = await readableAsset(fileRef, kind);
+    setPreparing(false);
+    if (!assetId) {
+      toast.error("Rangan can't read this file yet.");
+      return;
+    }
+    const store = useRanganStore.getState();
+    store.setFile({ ref: `asset:${assetId}`, title });
+    store.openPanel();
   }
 
-  if (!page && !studyable) return null;
+  if (!file || (!page && !readable)) return null;
   return createPortal(
     open ? (
       <NotePanel />
     ) : (
-      <div className="file-actions">
-        {studyable ? (
-          <button type="button" className="file-note-button" onClick={study} title="Quiz or flashcards from this file">
-            <Layers size={18} aria-hidden="true" />
-            Quiz me
-          </button>
-        ) : null}
-        {page ? (
-          <button type="button" className="file-note-button" onClick={() => openPage(page.id)} aria-label={`Open the page ${page.title}`} title={page.title}>
-            <FileText size={18} aria-hidden="true" />
-            Notes
-          </button>
-        ) : null}
-      </div>
+      // One button, so the file's own controls stay clear; the choices open above it.
+      <details
+        className="file-actions"
+        onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest(".file-actions-list button")) event.currentTarget.open = false;
+        }}
+      >
+        <summary className="file-note-button">
+          <Sparkles size={18} aria-hidden="true" />
+          {preparing ? "Reading…" : "Study"}
+        </summary>
+        <div className="file-actions-list">
+          {readable ? (
+            <button type="button" className="file-note-button" disabled={preparing} onClick={() => void askRangan(file.title, file.kind)}>
+              <Sparkles size={18} aria-hidden="true" />
+              Ask Rangan
+            </button>
+          ) : null}
+          {page ? (
+            <button type="button" className="file-note-button" onClick={() => openPage(page.id)} aria-label={`Open the page ${page.title}`} title={page.title}>
+              <FileText size={18} aria-hidden="true" />
+              Notes
+            </button>
+          ) : null}
+        </div>
+      </details>
     ),
     document.body,
   );
