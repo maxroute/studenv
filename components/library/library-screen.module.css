@@ -99,9 +99,6 @@
 .cardSubPages:hover { color: var(--amber); }
 
 /* Selecting pages to delete together. */
-.select { display: inline-flex; height: 38px; flex-shrink: 0; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 8px; background: transparent; padding: 0 12px; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
-.select:hover { border-color: var(--border2); color: var(--text); }
-.select.on { border-color: var(--amber-dim); background: var(--amber-glow); color: var(--amber); font-weight: 600; }
 .check, .checkGap { width: 36px; height: 40px; flex-shrink: 0; margin-left: 6px; }
 .check { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; padding: 0; cursor: pointer; }
 .check > span { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; border: 1.5px solid var(--border2); border-radius: 5px; color: #111; }
@@ -141,11 +138,12 @@
   .more { height: 44px; }
   .menu button { min-height: 44px; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .select { width: 42px; height: 42px; justify-content: center; padding: 0; }
   /* Only the icon on a phone, so the search keeps its room; the word stays for screen readers. */
-  .selectText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .check, .checkGap { width: 40px; height: 44px; margin-left: 2px; }
   .selectBar { padding: 8px; }
   .selectBar > span { flex-basis: 100%; }
   .selectBar button { min-height: 42px; flex: 1; justify-content: center; }
 }
+
+/* The header's New menu opens leftwards, so it stays on screen. */
+.newWrap :global(.shell-popup) { right: 0; left: auto; min-width: 190px; }

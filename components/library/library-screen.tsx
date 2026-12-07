@@ -6,13 +6,14 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "r
 import dynamic from "next/dynamic";
 import useSWR from "swr";
 import toast from "react-hot-toast";
-import { BookOpen, Check, ChevronDown, ChevronRight, FileText, FileUp, HardDrive, Image as ImageIcon, LayoutGrid, Link2, List, ListChecks, Music, PlaySquare, Plus, Search, Star, Trash2 } from "lucide-react";
+import { BookOpen, Check, ChevronDown, ChevronRight, FileText, FileUp, HardDrive, Image as ImageIcon, LayoutGrid, Link2, List, Music, PlaySquare, Plus, Search, Star, Trash2 } from "lucide-react";
 import { CreateCollectionModal } from "@/components/collections/create-collection-modal";
 import { FilterField, FilterPopover } from "@/components/ui/filter-popover";
 import { PageLoader } from "@/components/ui/page-loader";
 import { useShellStore } from "@/components/shell/shell-store";
 import { askConfirm } from "@/components/notes/note-dialogs";
 import { PageMenu, send } from "./page-menu";
+import { NewMenu } from "@/components/shell/new-menu";
 import { FileNote } from "@/components/notes/file-note";
 import { useOpenPages } from "./use-open-pages";
 import { itemPdfAssetId } from "@/lib/client/pdf-asset";
@@ -422,18 +423,6 @@ export function LibraryScreen() {
               <Link href="/library/files">Where files are used</Link>
             </div>
           </FilterPopover>
-          {/* Only pages can be ticked, so there is no Select where a list has none. */}
-          {selecting || selectable.length > 0 ? (
-            <button
-              type="button"
-              className={`${styles.select}${selecting ? ` ${styles.on}` : ""}`}
-              aria-pressed={selecting}
-              onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
-            >
-              <ListChecks size={15} aria-hidden="true" />
-              <span className={styles.selectText}>{selecting ? "Done" : "Select"}</span>
-            </button>
-          ) : null}
           <div className={styles.view} role="group" aria-label="Layout">
             <button type="button" aria-label="List" aria-pressed={!grid} className={!grid ? styles.on : undefined} onClick={() => setFilter("view", "list")}>
               <List size={15} aria-hidden="true" />
@@ -442,9 +431,11 @@ export function LibraryScreen() {
               <LayoutGrid size={15} aria-hidden="true" />
             </button>
           </div>
-          <button type="button" className={styles.add} onClick={() => openAdd()}>
-            <FileUp size={15} aria-hidden="true" /> Add file or link
-          </button>
+          <div className={styles.newWrap}>
+            <NewMenu buttonClassName={styles.add}>
+              <Plus size={15} aria-hidden="true" /> New
+            </NewMenu>
+          </div>
         </div>
       </header>
 
@@ -558,6 +549,10 @@ export function LibraryScreen() {
                       resource={entry.kind !== "page"}
                       onChanged={reload}
                       onAdded={openPage}
+                      onSelect={() => {
+                        setSelecting(true);
+                        setSelected(new Set(entry.noteId ? [entry.noteId] : []));
+                      }}
                       onDelete={() => {
                         if (entry.noteId) void trashPages([entry.noteId], entry.title);
                       }}

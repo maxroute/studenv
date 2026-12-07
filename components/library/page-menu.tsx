@@ -5,7 +5,7 @@ import "@/components/notes/note-dialogs.css";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import toast from "react-hot-toast";
-import { CornerDownRight, FilePlus2, MoreHorizontal, Trash2 } from "lucide-react";
+import { CornerDownRight, FilePlus2, MoreHorizontal, Trash2, ListChecks } from "lucide-react";
 import { pickOne } from "@/components/notes/note-dialogs";
 import { usePopup } from "@/components/shell/use-popup";
 import { createEmptyPage } from "@/lib/client/create-page";
@@ -35,10 +35,12 @@ type PageMenuProps = {
   onAdded: (parentId: string) => void;
   /** Move this page to the trash: the Library takes it off the list at once and offers Undo. */
   onDelete: () => void;
+  /** Start choosing several pages, with this one ticked. */
+  onSelect: () => void;
 };
 
 /** What the old Pages screen's menu did: add a page inside, move, or delete. */
-export function PageMenu({ noteId, title, pages, resource, onChanged, onAdded, onDelete }: PageMenuProps) {
+export function PageMenu({ noteId, title, pages, resource, onChanged, onAdded, onDelete, onSelect }: PageMenuProps) {
   const router = useRouter();
   const { open, setOpen, ref } = usePopup();
   const menu = useRef<HTMLDivElement>(null);
@@ -94,6 +96,16 @@ export function PageMenu({ noteId, title, pages, resource, onChanged, onAdded, o
           </button>
           {resource ? null : (
             <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onSelect();
+                }}
+              >
+                <ListChecks size={14} aria-hidden="true" /> Select
+              </button>
               <button type="button" role="menuitem" onClick={run(move)}>
                 <CornerDownRight size={14} aria-hidden="true" /> Move to…
               </button>
