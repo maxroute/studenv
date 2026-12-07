@@ -33,10 +33,11 @@ async function readableAsset(fileRef: string, kind: string): Promise<string | nu
  * In a file viewer, one Study button: Rangan, looking at this file only, and
  * the file's page beside it when it has one.
  */
-export function FileNote({ fileRef }: { fileRef: string }) {
+export function FileNote({ fileRef, title, notes = true }: { fileRef: string; /** For a PDF the Library lists under its saved item. */ title?: string; notes?: boolean }) {
   const { data } = useSWR("/api/library/files", listFiles);
-  const file = data?.find((entry) => entry.ref === fileRef);
-  const page = file?.usedIn.find((use) => use.type === "page");
+  const listed = data?.find((entry) => entry.ref === fileRef);
+  const file: FileUse | undefined = listed ?? (data && title ? { ref: fileRef, title, kind: "pdf", usedIn: [] } : undefined);
+  const page = notes ? file?.usedIn.find((use) => use.type === "page") : undefined;
   const readable = file?.kind === "pdf" || file?.kind === "video";
   const open = useNotePanelStore((state) => state.noteId !== null);
   const openPage = useNotePanelStore((state) => state.open);

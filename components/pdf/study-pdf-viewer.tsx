@@ -9,11 +9,10 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
-import { ChevronDown, ChevronUp, Eraser, Hand, Highlighter, Minus, PenLine, Plus, Redo2, Search, StickyNote, Underline, Undo2, X, AlignLeft, Pin } from "lucide-react";
+import { ChevronDown, ChevronUp, Eraser, Hand, Highlighter, Minus, PenLine, Plus, Redo2, Search, StickyNote, Underline, Undo2, X, Pin } from "lucide-react";
 import { getClientPdfJs } from "@/lib/utils/pdf";
 import { applyMarkOps, markAt, thinPoints, roundFraction, type Mark, type MarkColor, type MarkOp } from "@/lib/pdf/marks";
 import { findOnPage, isPdfTextItem, normalizeQuery, type MatchBox, type PdfTextItem, type ViewportTransform } from "@/lib/pdf/search";
-import { useRanganStore } from "@/hooks/use-rangan-store";
 import styles from "./study-pdf-viewer.module.css";
 
 type Tool = "hand" | "highlight" | "pen" | "underline" | "note" | "eraser";
@@ -71,11 +70,11 @@ type StudyPdfViewerProps = {
   /** Pins a page into the open page; the viewer stays open so more can be pinned. */
   onPin?: (page: number) => void;
   initialPage?: number;
-  /** Opened from a page or from Rangan: sits above their panels. */
-  onTop?: boolean;
+  /** Where it sits: over the page it was opened from (Study and Rangan above it), or over Rangan itself. */
+  layer?: "page" | "top";
 };
 
-export function StudyPdfViewer({ assetId, title, onClose, onPin, initialPage = 1, onTop = false }: StudyPdfViewerProps) {
+export function StudyPdfViewer({ assetId, title, onClose, onPin, initialPage = 1, layer }: StudyPdfViewerProps) {
   const [pinned, setPinned] = useState<number | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pages, setPages] = useState<PageInfo[]>([]);
@@ -404,12 +403,6 @@ export function StudyPdfViewer({ assetId, title, onClose, onPin, initialPage = 1
     window.setTimeout(() => setPinned((value) => (value === currentPage ? null : value)), 1600);
   };
 
-  // The reader sits above Rangan's panel here, so it closes before the summary opens.
-  const summarize = () => {
-    window.history.back();
-    void useRanganStore.getState().summarize(`asset:${assetId}`, `Summarize “${title}”`);
-  };
-
   const pointOf = (event: ReactPointerEvent<SVGSVGElement>): [number, number] => {
     const box = event.currentTarget.getBoundingClientRect();
     return [roundFraction((event.clientX - box.left) / box.width), roundFraction((event.clientY - box.top) / box.height)];
@@ -477,7 +470,7 @@ export function StudyPdfViewer({ assetId, title, onClose, onPin, initialPage = 1
   const colorTool = tool === "hand" || tool === "eraser" ? null : tool;
 
   return createPortal(
-    <div className={styles.viewer} style={onTop ? { zIndex: 12500 } : undefined} data-file-viewer="" role="dialog" aria-modal="true" aria-label={title}>
+    <div className={styles.viewer} style={layer ? { zIndex: layer === "top" ? 12500 : 11900 } : undefined} data-file-viewer="" role="dialog" aria-modal="true" aria-label={title}>
       <header className={styles.head}>
         <span className={styles.title}>{title}</span>
         <span className={styles.status} aria-live="polite">{saveState === "saving" ? "Saving…" : saveState === "error" ? "Not saved, retrying" : "Saved"}</span>
@@ -486,9 +479,6 @@ export function StudyPdfViewer({ assetId, title, onClose, onPin, initialPage = 1
             <Pin aria-hidden="true" /> {pinned === currentPage ? "Pinned" : `Pin page ${currentPage}`}
           </button>
         ) : null}
-        <button type="button" className={styles.action} onClick={summarize} disabled={pages.length === 0}>
-          <AlignLeft aria-hidden="true" /> Summarize
-        </button>
         <button type="button" className={styles.iconButton} onClick={() => (searchOpen ? closeSearch() : openSearch())} aria-label="Search in PDF" aria-pressed={searchOpen} title="Search (Ctrl+F)">
           <Search aria-hidden="true" />
         </button>

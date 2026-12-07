@@ -230,7 +230,7 @@ function PdfCard({ title, assetId, host, onPin, canPin }: { title: string; asset
           <span className="note-resource-action">{assetId ? (canPin ? "Open · pin pages here" : "Open") : "Preparing…"}</span>
         </span>
       </button>
-      {open && assetId ? <NotePdfViewer assetId={assetId} title={title} onPin={canPin ? onPin : undefined} onClose={() => setOpen(false)} /> : null}
+      {open && assetId ? <NotePdfViewer study assetId={assetId} title={title} onPin={canPin ? onPin : undefined} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
