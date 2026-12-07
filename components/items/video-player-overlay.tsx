@@ -354,6 +354,7 @@ export function VideoPlayerOverlay() {
   const { items, isLoading, mutate, updateItem } = useItems({});
 
   const [playerError, setPlayerError] = useState<string | null>(null);
+  const [sideTab, setSideTab] = useState<"playlist" | "notes">("playlist");
   const [hasCompleted, setHasCompleted] = useState(false);
   const [useIframeFallback, setUseIframeFallback] = useState(false);
   const skipRef = useRef<(delta: number) => void>(() => {});
@@ -1689,6 +1690,18 @@ export function VideoPlayerOverlay() {
             ) : null}
           </div>
 
+          {hasPlaylist ? (
+            <div className="playback-side-tabs" role="tablist">
+              {(["playlist", "notes"] as const).map((tab) => (
+                <button key={tab} type="button" role="tab" aria-selected={sideTab === tab} onClick={() => setSideTab(tab)}>
+                  {tab === "playlist" ? "Playlist" : "Notes"}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {/* A playlist has its list and its notes on separate tabs, so neither buries the other. */}
+          <div className="playback-side-section" hidden={!hasPlaylist || sideTab !== "playlist"}>
           {playlistReport ? (
             <div className="playback-playlist-card">
               <div className="playback-panel-head">
@@ -1782,6 +1795,8 @@ export function VideoPlayerOverlay() {
             </div>
           ) : null}
 
+          </div>
+
           {insightCopy ? (
             <div className="playback-insight-card">
               <div className="playback-panel-head">
@@ -1791,7 +1806,7 @@ export function VideoPlayerOverlay() {
             </div>
           ) : null}
 
-          {isExpanded ? (
+          {isExpanded && (!hasPlaylist || sideTab === "notes") ? (
             <PlayerNotes
               fileRef={isUploadPlaybackId(activeItemId) ? activeItemId : `item:${activeItemId}`}
               videoId={playbackSource?.videoId ?? null}

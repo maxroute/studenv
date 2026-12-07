@@ -7453,3 +7453,68 @@ body.shelf-scroll-locked {
   min-height: 0;
   flex: none;
 }
+
+/* In the player the video's title is already above: the notes start with writing room. */
+.player-notes-body .note-breadcrumbs,
+.player-notes-body .note-topline .notes-icon-btn,
+.player-notes-body .note-title-input,
+.player-notes-body .note-chips {
+  display: none;
+}
+
+.player-notes-body {
+  display: flex;
+  flex-direction: column;
+  cursor: text;
+}
+
+.player-notes-body .note-view {
+  padding: 0;
+}
+
+.player-notes-body .ProseMirror {
+  min-height: 220px;
+  padding-bottom: 40px;
+}
+
+.player-notes-body .ProseMirror > p.is-empty:last-child::before {
+  float: left;
+  height: 0;
+  color: var(--muted);
+  content: "Write your notes here…";
+  pointer-events: none;
+}
+
+.playback-side-tabs {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.playback-side-tabs button {
+  border: 1px solid var(--border2);
+  border-radius: 999px;
+  background: transparent;
+  padding: 6px 14px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.playback-side-tabs button[aria-selected="true"] {
+  border-color: var(--amber-dim);
+  background: var(--amber-glow);
+  color: var(--amber);
+}
+
+.playback-side-section {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.playback-side-section[hidden] {
+  display: none;
+}

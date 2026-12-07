@@ -162,7 +162,15 @@ export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
         </button>
       </div>
       {noteId && ready ? (
-        <div className="player-notes-body" onClickCapture={onClick}>
+        <div
+          className="player-notes-body"
+          onClickCapture={onClick}
+          // A click anywhere in the box starts writing at the end of the notes.
+          onClick={(event) => {
+            const page = useOpenPage.getState().page;
+            if (page && page.noteId === noteId && event.target === event.currentTarget) page.editor.commands.focus("end");
+          }}
+        >
           <NoteView key={noteId} noteId={noteId} notes={notes.data ?? []} onSaved={() => void notes.mutate()} embedded />
         </div>
       ) : noteId ? (
