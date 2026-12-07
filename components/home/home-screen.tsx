@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import useSWR from "swr";
 import toast from "react-hot-toast";
-import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, Clock, FileText, Flame, LayoutGrid, Link2, Moon, Play, PlaySquare, Sun } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, Clock, Flame, Moon, Play, Sun } from "lucide-react";
 import { FocusClock } from "@/components/shell/focus-clock";
 import { PageLoader } from "@/components/ui/page-loader";
 import { TaskCheck } from "@/components/ui/task-check";
@@ -16,10 +16,10 @@ import { useItems } from "@/hooks/useItems";
 import { usePlannerTasks } from "@/hooks/use-planner-tasks";
 import { prepareFocusOnTask } from "@/lib/client/focus-task";
 import { focusTotals, oldestOverdueLabel, weekSoFar } from "@/lib/client/home-summary";
+import { getYouTubePlaybackSource } from "@/lib/utils/youtube";
 import { openItemPage } from "@/lib/client/open-item-page";
 import { groupOpenTasks } from "@/lib/client/planner-tasks";
 import { dayKey, focusLabel } from "@/lib/client/study-calendar";
-import { CoverArt } from "./cover-art";
 import styles from "./home.module.css";
 
 type HomeTask = {
@@ -32,11 +32,10 @@ type HomeTask = {
   estimatedDuration: number | null;
 };
 
-type ContinueEntry = { key: string; kind: "Page" | "Board" | "PDF" | "Video" | "Link"; title: string; updatedAt: string; open: () => void };
+type ContinueEntry = { key: string; kind: "Page" | "Board" | "PDF" | "Video" | "Link"; title: string; updatedAt: string; open: () => void; image?: string };
 
 const CONTINUE_LIMIT = 8;
 const TODAY_LIMIT = 8;
-const COVERS = { Page: FileText, Board: LayoutGrid, PDF: BookOpen, Video: PlaySquare, Link: Link2 } as const;
 const DAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
 
 /**
@@ -151,6 +150,11 @@ function ago(value: string, now: Date) {
 const taskDetail = (task: HomeTask) =>
   [task.dueTime ? to12Hour(task.dueTime) : null, task.estimatedDuration ? `${task.estimatedDuration} min` : null, task.category.charAt(0).toUpperCase() + task.category.slice(1)].filter(Boolean).join(" · ");
 
+function thumbnailFor(url: string | null | undefined): string | undefined {
+  const videoId = url ? getYouTubePlaybackSource(url)?.videoId : null;
+  return videoId ? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/mqdefault.jpg` : undefined;
+}
+
 /** Home answers: what needs attention, and what should I do now? The Planner holds the rest. */
 export function HomeScreen() {
   const router = useRouter();
@@ -187,6 +191,8 @@ export function HomeScreen() {
           title: item.title || "Untitled",
           updatedAt: String(item.updatedAt ?? item.createdAt),
           open: () => void openItemPage(item, router.push),
+          // A YouTube video's own picture is its cover.
+          image: thumbnailFor(item.url),
         })),
     ];
     return entries.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).slice(0, CONTINUE_LIMIT);
@@ -329,15 +335,19 @@ export function HomeScreen() {
           <h2 id="homeContinue">Jump back in</h2>
           <ScrollRow>
             {continueEntries.map((entry) => {
-              const Icon = COVERS[entry.kind];
               return (
                 <li key={entry.key}>
                   <button type="button" className={styles.cover} data-kind={entry.kind} onClick={entry.open} title={now ? `${entry.kind} · ${ago(entry.updatedAt, now)}` : entry.kind}>
                     <i aria-hidden="true">
-                      <CoverArt kind={entry.kind} seedKey={entry.key} />
-                      <b><Icon size={15} /></b>
+                      {entry.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- a remote YouTube thumbnail, already sized
+                        <img src={entry.image} alt="" loading="lazy" />
+                      ) : (
+                        <em>{Array.from(entry.title.trim())[0]?.toUpperCase() ?? "·"}</em>
+                      )}
                     </i>
                     <span>{entry.title}</span>
+                    <small>{now ? `${entry.kind} · ${ago(entry.updatedAt, now)}` : entry.kind}</small>
                   </button>
                 </li>
               );

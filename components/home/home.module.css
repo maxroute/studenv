@@ -57,18 +57,6 @@
 .old span { flex: 1; color: var(--text); }
 .old em { display: inline-flex; align-items: center; gap: 6px; color: var(--amber); font-style: normal; font-weight: 700; }
 
-.cover { display: flex; width: 180px; flex-direction: column; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 18px; background: rgba(255, 255, 255, 0.04); padding: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: transform 0.18s ease; }
-.cover:hover { transform: translateY(-3px); }
-.cover i { position: relative; display: block; width: 100%; height: 92px; overflow: hidden; }
-.cover i > svg { display: block; }
-.cover b { position: absolute; left: 8px; bottom: 8px; display: grid; width: 26px; height: 26px; place-items: center; border-radius: 8px; background: rgba(14, 14, 11, 0.82); color: #fff; }
-.cover span { width: 100%; overflow: hidden; padding: 11px 13px; font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.cover[data-kind="Page"] i { background: linear-gradient(135deg, #fcd34d, #f59e0b); }
-.cover[data-kind="Board"] i { background: linear-gradient(135deg, #c4b5fd, #8b5cf6); }
-.cover[data-kind="PDF"] i { background: linear-gradient(135deg, #fca5a5, #ef4444); }
-.cover[data-kind="Video"] i { background: linear-gradient(135deg, #93c5fd, #3b82f6); }
-.cover[data-kind="Link"] i { background: linear-gradient(135deg, #6ee7b7, #10b981); }
-
 @media (max-width: 767px) {
   .home { gap: 22px; padding: 22px 16px 40px; }
   .top h1 { font-size: 24px; }
@@ -82,3 +70,39 @@
 .top h1 { font-size: 30px; font-weight: 600; letter-spacing: 0; }
 .home h2 { font-size: 19px; font-weight: 600; }
 .lock strong { font-weight: 600; letter-spacing: -0.01em; }
+
+/* Sharp and flat: tight corners, hairline borders, no soft glows. */
+.lock { border-radius: 12px; box-shadow: none; }
+.lock i { border-radius: 50%; }
+.week, .task, .card, .old, .loading { border-radius: 12px; border-color: rgba(255, 255, 255, 0.1); background: #151513; }
+.bars i { border-radius: 3px; }
+.week:hover, .old:hover { border-color: rgba(245, 166, 35, 0.55); }
+
+/* The focus card's one touch of design: a faint timer dial leaving the corner. */
+.lock::after {
+  position: absolute;
+  right: -62px;
+  bottom: -62px;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgba(20, 16, 10, 0.28) 0 0.7deg, transparent 0.7deg 6deg);
+  content: "";
+  -webkit-mask: radial-gradient(circle, transparent 0 91px, #000 92px 109px, transparent 110px);
+  mask: radial-gradient(circle, transparent 0 91px, #000 92px 109px, transparent 110px);
+  pointer-events: none;
+}
+
+/* Covers: the thing itself. A video shows its picture; anything else its first letter, set large. */
+.cover { display: flex; width: 214px; flex-direction: column; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; background: #151513; padding: 0; color: #f2efe6; font: inherit; text-align: left; cursor: pointer; transition: border-color 0.18s ease, transform 0.18s ease; --tone: #f5a623; }
+.cover:hover { border-color: color-mix(in srgb, var(--tone) 65%, transparent); transform: translateY(-2px); }
+.cover[data-kind="Board"] { --tone: #a78bfa; }
+.cover[data-kind="PDF"] { --tone: #f87171; }
+.cover[data-kind="Video"] { --tone: #60a5fa; }
+.cover[data-kind="Link"] { --tone: #34d399; }
+.cover i { display: flex; width: 100%; height: 120px; align-items: flex-end; overflow: hidden; background: radial-gradient(120% 120% at 100% 0%, color-mix(in srgb, var(--tone) 24%, transparent), transparent 62%), #1b1b18; font-style: normal; }
+.cover img { width: 100%; height: 100%; object-fit: cover; }
+.cover em { padding: 0 0 2px 14px; color: color-mix(in srgb, var(--tone) 88%, white); font-family: var(--font-fraunces), serif; font-size: 62px; font-style: normal; font-weight: 500; line-height: 1; }
+.cover span { display: -webkit-box; min-height: 52px; overflow: hidden; padding: 12px 14px 0; font-size: 14px; font-weight: 600; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.cover small { display: flex; align-items: center; gap: 7px; padding: 6px 14px 13px; color: var(--muted); font-size: 11.5px; }
+.cover small::before { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--tone); content: ""; }
