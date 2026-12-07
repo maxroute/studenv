@@ -422,15 +422,18 @@ export function LibraryScreen() {
               <Link href="/library/files">Where files are used</Link>
             </div>
           </FilterPopover>
-          <button
-            type="button"
-            className={`${styles.select}${selecting ? ` ${styles.on}` : ""}`}
-            aria-pressed={selecting}
-            onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
-          >
-            <ListChecks size={15} aria-hidden="true" />
-            <span className={styles.selectText}>{selecting ? "Done" : "Select"}</span>
-          </button>
+          {/* Only pages can be ticked, so there is no Select where a list has none. */}
+          {selecting || selectable.length > 0 ? (
+            <button
+              type="button"
+              className={`${styles.select}${selecting ? ` ${styles.on}` : ""}`}
+              aria-pressed={selecting}
+              onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+            >
+              <ListChecks size={15} aria-hidden="true" />
+              <span className={styles.selectText}>{selecting ? "Done" : "Select"}</span>
+            </button>
+          ) : null}
           <div className={styles.view} role="group" aria-label="Layout">
             <button type="button" aria-label="List" aria-pressed={!grid} className={!grid ? styles.on : undefined} onClick={() => setFilter("view", "list")}>
               <List size={15} aria-hidden="true" />
@@ -584,7 +587,7 @@ export function LibraryScreen() {
 
       {selecting ? (
         <div className={styles.selectBar} role="toolbar" aria-label="Selected pages">
-          <span role="status">{selected.size === 0 ? "Tick the pages to delete" : `${selected.size} selected`}</span>
+          <span role="status">{selectable.length === 0 ? "Only pages can be selected, and there are none here" : selected.size === 0 ? "Tick the pages to delete" : `${selected.size} selected`}</span>
           <button type="button" onClick={() => setSelected(allSelected ? new Set() : new Set(selectable))} disabled={selectable.length === 0}>
             {allSelected ? "Select none" : "Select all"}
           </button>
