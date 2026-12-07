@@ -1363,7 +1363,7 @@ export function VideoPlayerOverlay() {
         type="button"
       />
 
-      {isExpanded ? <FileNote fileRef={isUploadPlaybackId(activeItemId) ? activeItemId : `item:${activeItemId}`} /> : null}
+      {isExpanded ? <FileNote onLeave={minimizePlayer} fileRef={isUploadPlaybackId(activeItemId) ? activeItemId : `item:${activeItemId}`} /> : null}
 
       <section className={clsx("playback-card", isExpanded ? "expanded" : "minimized")}>
         <div className="playback-stage-column">

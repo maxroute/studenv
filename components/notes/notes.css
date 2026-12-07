@@ -2207,11 +2207,16 @@
 .notes-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
 /* A file's page, open beside its viewer */
-.file-note-button {
+.file-actions {
   position: fixed;
   right: 16px;
   bottom: calc(16px + env(safe-area-inset-bottom));
   z-index: 11999;
+  display: flex;
+  gap: 8px;
+}
+
+.file-note-button {
   display: inline-flex;
   align-items: center;
   gap: 8px;

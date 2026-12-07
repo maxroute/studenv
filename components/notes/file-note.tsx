@@ -5,11 +5,12 @@ import "./notes.css";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
-import { FileText } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { FileText, Layers } from "lucide-react";
 import { useNotePanelStore } from "@/hooks/use-note-panel-store";
 import { NotePanel } from "./note-panel";
 
-type FileUse = { ref: string; usedIn: Array<{ type: "page" | "board"; id: string; title: string }> };
+type FileUse = { ref: string; title: string; kind: string; usedIn: Array<{ type: "page" | "board"; id: string; title: string }> };
 
 async function listFiles(url: string): Promise<FileUse[]> {
   const response = await fetch(url);
@@ -22,9 +23,13 @@ async function listFiles(url: string): Promise<FileUse[]> {
  * In a file viewer: when the file is on a page, a button that opens that page
  * beside it, so the file and the notes can be worked on together.
  */
-export function FileNote({ fileRef }: { fileRef: string }) {
+export function FileNote({ fileRef, onLeave }: { fileRef: string; onLeave?: () => void }) {
   const { data } = useSWR("/api/library/files", listFiles);
-  const page = data?.find((file) => file.ref === fileRef)?.usedIn.find((use) => use.type === "page");
+  const router = useRouter();
+  const file = data?.find((entry) => entry.ref === fileRef);
+  const page = file?.usedIn.find((use) => use.type === "page");
+  // Quizzes and flashcards are made from a file's text: PDFs and videos with a transcript.
+  const studyable = file?.kind === "pdf" || file?.kind === "video";
   const open = useNotePanelStore((state) => state.noteId !== null);
   const openPage = useNotePanelStore((state) => state.open);
   const close = useNotePanelStore((state) => state.close);
@@ -37,15 +42,31 @@ export function FileNote({ fileRef }: { fileRef: string }) {
   // Leaving the file closes its page.
   useEffect(() => close, [close, fileRef]);
 
-  if (!page) return null;
+  function study() {
+    if (!file) return;
+    onLeave?.();
+    router.push(`/flashcards?${new URLSearchParams({ make: fileRef, q: file.title })}`);
+  }
+
+  if (!page && !studyable) return null;
   return createPortal(
     open ? (
       <NotePanel />
     ) : (
-      <button type="button" className="file-note-button" onClick={() => openPage(page.id)} aria-label={`Open the page ${page.title}`} title={page.title}>
-        <FileText size={18} aria-hidden="true" />
-        Notes
-      </button>
+      <div className="file-actions">
+        {studyable ? (
+          <button type="button" className="file-note-button" onClick={study} title="Quiz or flashcards from this file">
+            <Layers size={18} aria-hidden="true" />
+            Quiz me
+          </button>
+        ) : null}
+        {page ? (
+          <button type="button" className="file-note-button" onClick={() => openPage(page.id)} aria-label={`Open the page ${page.title}`} title={page.title}>
+            <FileText size={18} aria-hidden="true" />
+            Notes
+          </button>
+        ) : null}
+      </div>
     ),
     document.body,
   );

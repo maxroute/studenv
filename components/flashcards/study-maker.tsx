@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
 import { Check, FileText, Layers, ListChecks, Loader2, Play, RotateCcw, StickyNote, X } from "lucide-react";
@@ -42,16 +42,26 @@ function KindIcon({ kind }: { kind: StudySource["kind"] }) {
   return <StickyNote size={16} aria-hidden />;
 }
 
-export function StudyMaker({ onReview }: { onReview: () => void }) {
+export function StudyMaker({ onReview, initialRef = null, initialQuery = "" }: { onReview: () => void; initialRef?: string | null; initialQuery?: string }) {
   const router = useRouter();
   const { data: sources, error } = useSWR("/api/study/sources", loadSources, { revalidateOnFocus: false });
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [selected, setSelected] = useState<StudySource | null>(null);
   const [busy, setBusy] = useState<"flashcards" | "quiz" | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [cards, setCards] = useState<FlashcardsResult | null>(null);
   const [quiz, setQuiz] = useState<QuizResult | null>(null);
   const [pdf, setPdf] = useState<{ assetId: string; title: string; page: number } | null>(null);
+
+  // The file asked for is picked once the list arrives; otherwise its title is already searched.
+  const picked = useRef(false);
+  useEffect(() => {
+    if (picked.current || !sources || !initialRef) return;
+    picked.current = true;
+    // A saved item is listed under its file, so fall back to the same title (never a page's).
+    const match = sources.find((source) => source.ref === initialRef) ?? sources.find((source) => source.kind !== "note" && source.title === initialQuery);
+    if (match) setSelected(match);
+  }, [sources, initialRef, initialQuery]);
 
   const shown = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);

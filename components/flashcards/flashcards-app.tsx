@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import toast from "react-hot-toast";
 import { Layers, Pencil, Plus, Trash2 } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { StudyMaker } from "./study-maker";
 
 type Card = {
@@ -49,7 +50,10 @@ function sourceLink(sourceRef: string | null) {
 }
 
 export function FlashcardsApp() {
-  const [tab, setTab] = useState<"review" | "all" | "make">("review");
+  // A file viewer's "Quiz me" arrives as ?make=<source>&q=<title>.
+  const params = useSearchParams();
+  const makeRef = params.get("make");
+  const [tab, setTab] = useState<"review" | "all" | "make">(makeRef ? "make" : "review");
   return (
     <div className="flashcards-app">
       <div className="flashcards-head">
@@ -60,7 +64,7 @@ export function FlashcardsApp() {
           <button type="button" role="tab" aria-selected={tab === "make"} className={tab === "make" ? "active" : ""} onClick={() => setTab("make")}>Make from library</button>
         </div>
       </div>
-      {tab === "review" ? <ReviewQueue /> : tab === "all" ? <CardList /> : <StudyMaker onReview={() => setTab("review")} />}
+      {tab === "review" ? <ReviewQueue /> : tab === "all" ? <CardList /> : <StudyMaker initialRef={makeRef} initialQuery={params.get("q") ?? ""} onReview={() => setTab("review")} />}
     </div>
   );
 }
