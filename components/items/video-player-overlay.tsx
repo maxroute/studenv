@@ -1,6 +1,7 @@
 "use client";
 
 import clsx from "clsx";
+import { FileNote } from "@/components/notes/file-note";
 import {
   AudioLines,
   CheckCircle2,
@@ -78,6 +79,7 @@ type YouTubeNamespace = {
       events?: {
         onReady?: (event: YouTubePlayerEvent) => void;
         onStateChange?: (event: YouTubePlayerEvent) => void;
+        onApiChange?: (event: YouTubePlayerEvent) => void;
         onError?: () => void;
       };
     },
@@ -740,6 +742,10 @@ export function VideoPlayerOverlay() {
               playbackApiRef.current?.setPlaying(true);
               event.target.playVideo();
             },
+            // Fires when the captions module arrives, which can be after playback starts.
+            onApiChange: (event) => {
+              if (!captionsRef.current) event.target.unloadModule?.("captions");
+            },
             onStateChange: (event) => {
               // Subtitles follow our button, not the viewer's YouTube setting.
               if (!captionsRef.current) event.target.unloadModule?.("captions");
@@ -1348,13 +1354,15 @@ export function VideoPlayerOverlay() {
   }
 
   return (
-    <div className={clsx("playback-shell", isExpanded ? "expanded" : "minimized")}>
+    <div className={clsx("playback-shell", isExpanded ? "expanded" : "minimized")} data-file-viewer={isExpanded ? "" : undefined}>
       <button
         aria-label="Minimize video player"
         className={clsx("playback-backdrop", isExpanded && "visible")}
         onClick={minimizePlayer}
         type="button"
       />
+
+      {isExpanded ? <FileNote fileRef={isUploadPlaybackId(activeItemId) ? activeItemId : `item:${activeItemId}`} /> : null}
 
       <section className={clsx("playback-card", isExpanded ? "expanded" : "minimized")}>
         <div className="playback-stage-column">

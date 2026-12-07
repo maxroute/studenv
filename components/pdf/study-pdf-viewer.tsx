@@ -436,7 +436,7 @@ export function StudyPdfViewer({ assetId, title, onClose }: { assetId: string; t
   const colorTool = tool === "hand" || tool === "eraser" ? null : tool;
 
   return createPortal(
-    <div className={styles.viewer} role="dialog" aria-modal="true" aria-label={title}>
+    <div className={styles.viewer} data-file-viewer="" role="dialog" aria-modal="true" aria-label={title}>
       <header className={styles.head}>
         <span className={styles.title}>{title}</span>
         <span className={styles.status} aria-live="polite">{saveState === "saving" ? "Saving…" : saveState === "error" ? "Not saved, retrying" : "Saved"}</span>

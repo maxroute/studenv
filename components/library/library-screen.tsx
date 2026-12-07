@@ -6,13 +6,15 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "r
 import dynamic from "next/dynamic";
 import useSWR from "swr";
 import toast from "react-hot-toast";
-import { BookOpen, Check, ChevronDown, ChevronRight, FileText, FileUp, HardDrive, Image as ImageIcon, LayoutGrid, Link2, List, ListChecks, Music, PlaySquare, Plus, Search, Star, Trash2 } from "lucide-react";
+import { BookOpen, Check, ChevronDown, ChevronRight, FileText, FileUp, HardDrive, Image as ImageIcon, LayoutGrid, Link2, List, Music, PlaySquare, Plus, Search, Star, Trash2 } from "lucide-react";
 import { CreateCollectionModal } from "@/components/collections/create-collection-modal";
 import { FilterField, FilterPopover } from "@/components/ui/filter-popover";
 import { PageLoader } from "@/components/ui/page-loader";
 import { useShellStore } from "@/components/shell/shell-store";
 import { askConfirm } from "@/components/notes/note-dialogs";
 import { PageMenu, send } from "./page-menu";
+import { NewMenu } from "@/components/shell/new-menu";
+import { FileNote } from "@/components/notes/file-note";
 import { useOpenPages } from "./use-open-pages";
 import { itemPdfAssetId } from "@/lib/client/pdf-asset";
 import { usePlaybackStore } from "@/hooks/usePlaybackStore";
@@ -92,8 +94,8 @@ export function LibraryScreen() {
   const storage = useSWR<{ usedBytes: number; limitBytes: number | null }>("/api/library/storage", dataFetcher);
   const { collections, createCollection } = useCollections();
   const [collectionOpen, setCollectionOpen] = useState(false);
-  const [viewing, setViewing] = useState<ViewableFile | null>(null);
-  const [readingPdf, setReadingPdf] = useState<{ assetId: string; title: string } | null>(null);
+  const [viewing, setViewing] = useState<(ViewableFile & { assetId?: string }) | null>(null);
+  const [readingPdf, setReadingPdf] = useState<{ assetId: string; title: string; itemId?: string } | null>(null);
   // Choosing pages to delete together: rows get a checkbox, and a tap ticks instead of opening.
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -176,7 +178,7 @@ export function LibraryScreen() {
     if (item.type !== "pdf") return false;
     const assetId = await itemPdfAssetId(item.id);
     if (!assetId) return false;
-    setReadingPdf({ assetId, title: item.title });
+    setReadingPdf({ assetId, title: item.title, itemId: item.id });
     return true;
   }
 
@@ -189,7 +191,7 @@ export function LibraryScreen() {
       return;
     }
     if (!viewerType.startsWith("video/") && !viewerType.startsWith("audio/")) {
-      setViewing({ url: fallback, name: title, mimeType: viewerType });
+      setViewing({ url: fallback, name: title, mimeType: viewerType, assetId });
       return;
     }
     const response = await fetch(`/api/assets/${encodeURIComponent(assetId)}`).catch(() => null);
@@ -197,7 +199,7 @@ export function LibraryScreen() {
     const contentUrl = typeof json?.contentUrl === "string" ? json.contentUrl : fallback;
     // YouTube plays in the app's own video player, like saved videos.
     if (getYouTubePlaybackSource(contentUrl)) usePlaybackStore.getState().openUpload({ id: assetId, title, url: contentUrl });
-    else setViewing({ url: contentUrl, name: title, mimeType: typeof json?.mimeType === "string" && json.mimeType ? json.mimeType : viewerType });
+    else setViewing({ assetId, url: contentUrl, name: title, mimeType: typeof json?.mimeType === "string" && json.mimeType ? json.mimeType : viewerType });
   }
 
   async function openFromFiles(item: ItemRecord) {
@@ -421,15 +423,6 @@ export function LibraryScreen() {
               <Link href="/library/files">Where files are used</Link>
             </div>
           </FilterPopover>
-          <button
-            type="button"
-            className={`${styles.select}${selecting ? ` ${styles.on}` : ""}`}
-            aria-pressed={selecting}
-            onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
-          >
-            <ListChecks size={15} aria-hidden="true" />
-            <span className={styles.selectText}>{selecting ? "Done" : "Select"}</span>
-          </button>
           <div className={styles.view} role="group" aria-label="Layout">
             <button type="button" aria-label="List" aria-pressed={!grid} className={!grid ? styles.on : undefined} onClick={() => setFilter("view", "list")}>
               <List size={15} aria-hidden="true" />
@@ -438,9 +431,11 @@ export function LibraryScreen() {
               <LayoutGrid size={15} aria-hidden="true" />
             </button>
           </div>
-          <button type="button" className={styles.add} onClick={() => openAdd()}>
-            <FileUp size={15} aria-hidden="true" /> Add file or link
-          </button>
+          <div className={styles.newWrap}>
+            <NewMenu buttonClassName={styles.add}>
+              <Plus size={15} aria-hidden="true" /> New
+            </NewMenu>
+          </div>
         </div>
       </header>
 
@@ -554,6 +549,10 @@ export function LibraryScreen() {
                       resource={entry.kind !== "page"}
                       onChanged={reload}
                       onAdded={openPage}
+                      onSelect={() => {
+                        setSelecting(true);
+                        setSelected(new Set(entry.noteId ? [entry.noteId] : []));
+                      }}
                       onDelete={() => {
                         if (entry.noteId) void trashPages([entry.noteId], entry.title);
                       }}
@@ -583,7 +582,7 @@ export function LibraryScreen() {
 
       {selecting ? (
         <div className={styles.selectBar} role="toolbar" aria-label="Selected pages">
-          <span role="status">{selected.size === 0 ? "Tick the pages to delete" : `${selected.size} selected`}</span>
+          <span role="status">{selectable.length === 0 ? "Only pages can be selected, and there are none here" : selected.size === 0 ? "Tick the pages to delete" : `${selected.size} selected`}</span>
           <button type="button" onClick={() => setSelected(allSelected ? new Set() : new Set(selectable))} disabled={selectable.length === 0}>
             {allSelected ? "Select none" : "Select all"}
           </button>
@@ -615,6 +614,8 @@ export function LibraryScreen() {
         }}
       />
       {viewing ? <FileViewer file={viewing} onClose={() => setViewing(null)} /> : null}
+      {viewing?.assetId ? <FileNote fileRef={`asset:${viewing.assetId}`} /> : null}
+      {readingPdf ? <FileNote fileRef={readingPdf.itemId ? `item:${readingPdf.itemId}` : `asset:${readingPdf.assetId}`} /> : null}
       {readingPdf ? <PdfViewer assetId={readingPdf.assetId} title={readingPdf.title} onClose={() => setReadingPdf(null)} /> : null}
     </div>
   );

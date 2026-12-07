@@ -23,9 +23,10 @@ async function listNotes(url: string) {
 
 /** Refreshes the cached title and excerpt of every card for this note, without an undo step. */
 async function refreshCards(noteId: string) {
-  const response = await fetch(`/api/notes/${noteId}`);
-  const json = await response.json().catch(() => null);
-  if (!response.ok || !json?.ok) return;
+  // Offline or the server is away: the cards keep what they have.
+  const response = await fetch(`/api/notes/${noteId}`).catch(() => null);
+  const json = await response?.json().catch(() => null);
+  if (!response?.ok || !json?.ok) return;
   const note = { title: String(json.data.title ?? ""), excerpt: noteDocToPlainText(parseNoteDoc(json.data.doc).envelope.doc) };
   const store = useWorkspaceStore.getState();
   const stale = store.items.filter((item): item is NoteCardNode => item.type === "note-card" && item.props.noteId === noteId && noteCardIsStale(item, note));

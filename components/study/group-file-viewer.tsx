@@ -42,7 +42,7 @@ export function GroupFileViewer({ file, onClose }: { file: ViewableFile; onClose
   }, []);
 
   return createPortal(
-    <div className="group-viewer" role="dialog" aria-modal="true" aria-label={file.name}>
+    <div className="group-viewer" data-file-viewer="" role="dialog" aria-modal="true" aria-label={file.name}>
       <div className="group-viewer-head">
         <span className="group-viewer-name">{file.name}</span>
         <a className="group-viewer-btn" href={groupFileDownloadUrl(file.url)} download={file.name} aria-label={`Download ${file.name}`} title="Download">
