@@ -200,6 +200,11 @@ export function ownedItem(ownerId: string, itemId: string, db: Db) {
   return db.item.findFirst({ where: { id: itemId, userId: ownerId }, select: { id: true, type: true, title: true, notes: true } });
 }
 
+/** One of the user's uploaded files or saved links (a media asset), or null. */
+export function ownedAsset(ownerId: string, assetId: string, db: Db) {
+  return db.mediaAsset.findFirst({ where: { id: assetId, ownerId }, select: { id: true, title: true } });
+}
+
 export function itemOrganisation(ownerId: string, itemId: string, db: Db) {
   return db.item.findFirst({
     where: { id: itemId, userId: ownerId },

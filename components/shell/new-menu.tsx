@@ -3,15 +3,17 @@
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
-import { CalendarPlus, FilePlus2 } from "lucide-react";
+import { CalendarPlus, FilePlus2, FileUp } from "lucide-react";
 import { createEmptyPage } from "@/lib/client/create-page";
+import { useShellStore } from "./shell-store";
 import { usePopup } from "./use-popup";
 
-/** The New button: starts a page or a planner task. */
+/** The New button: starts a page, adds a file or link (each gets its own page), or starts a planner task. */
 export function NewMenu({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { open, setOpen, ref } = usePopup();
   const [creating, setCreating] = useState(false);
+  const openAdd = useShellStore((state) => state.openAdd);
 
   async function newPage() {
     setOpen(false);
@@ -34,6 +36,16 @@ export function NewMenu({ children }: { children: ReactNode }) {
         <div className="shell-popup" role="menu">
           <button type="button" role="menuitem" onClick={() => void newPage()}>
             <FilePlus2 size={15} aria-hidden="true" /> New page
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              openAdd();
+            }}
+          >
+            <FileUp size={15} aria-hidden="true" /> Add file or link
           </button>
           <button
             type="button"

@@ -6,10 +6,11 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import dynamic from "next/dynamic";
 import useSWR from "swr";
 import toast from "react-hot-toast";
-import { BookOpen, ChevronDown, ChevronRight, FileText, HardDrive, Image as ImageIcon, LayoutGrid, Link2, List, Music, PlaySquare, Plus, Search, Star } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, FileText, FileUp, HardDrive, Image as ImageIcon, LayoutGrid, Link2, List, Music, PlaySquare, Plus, Search, Star } from "lucide-react";
 import { CreateCollectionModal } from "@/components/collections/create-collection-modal";
 import { FilterField, FilterPopover } from "@/components/ui/filter-popover";
 import { PageLoader } from "@/components/ui/page-loader";
+import { useShellStore } from "@/components/shell/shell-store";
 import { PageMenu } from "./page-menu";
 import { useOpenPages } from "./use-open-pages";
 import { itemPdfAssetId } from "@/lib/client/pdf-asset";
@@ -75,6 +76,10 @@ const shortDate = (value: string) => new Date(value).toLocaleDateString("en-US",
 export function LibraryScreen() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const openAdd = useShellStore((state) => state.openAdd);
+  // Files dragged over the Library: dropping them anywhere adds them, each with its own page.
+  const [dropping, setDropping] = useState(false);
+  const carriesFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
   const { filters, setFilter, setNav } = useAppStore();
   const query = useSearch(filters.q ?? "", 180);
   const { data: loadedItems, items, error: itemsError, mutate, updateItem } = useItems({});
@@ -219,7 +224,33 @@ export function LibraryScreen() {
   const narrowed = Boolean(query || filters.tag || status || collectionId || tab !== "all");
 
   return (
-    <div className={styles.library}>
+    <div
+      className={styles.library}
+      onDragEnter={(event) => {
+        if (!carriesFiles(event.nativeEvent)) return;
+        event.preventDefault();
+        setDropping(true);
+      }}
+      onDragOver={(event) => {
+        if (carriesFiles(event.nativeEvent)) event.preventDefault();
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(event) => {
+        if (!carriesFiles(event.nativeEvent)) return;
+        event.preventDefault();
+        setDropping(false);
+        const dropped = Array.from(event.dataTransfer.files);
+        if (dropped.length) openAdd(dropped);
+      }}
+    >
+      {dropping ? (
+        <div className={styles.dropCover} aria-hidden="true">
+          <FileUp size={30} />
+          <span>Drop to add to your library</span>
+        </div>
+      ) : null}
       <header className={styles.header}>
         <div>
           <h1>Library</h1>
@@ -304,6 +335,9 @@ export function LibraryScreen() {
               <LayoutGrid size={15} aria-hidden="true" />
             </button>
           </div>
+          <button type="button" className={styles.add} onClick={() => openAdd()}>
+            <FileUp size={15} aria-hidden="true" /> Add file or link
+          </button>
         </div>
       </header>
 
@@ -329,7 +363,7 @@ export function LibraryScreen() {
         ) : shown.length === 0 ? (
           <div className={styles.empty}>
             <strong>{narrowed ? "Nothing matches" : "Your library is empty"}</strong>
-            <span>{narrowed ? "Try another tab, or clear the search and filters." : "Use New to start a page. Pages hold text, files, videos and links."}</span>
+            <span>{narrowed ? "Try another tab, or clear the search and filters." : "Add a file or link, or use New to start a page. Drop files anywhere here to add them."}</span>
             {narrowed ? <button type="button" onClick={() => setNav("all")}>Show everything</button> : null}
           </div>
         ) : (
