@@ -106,3 +106,36 @@
 .cover span { display: -webkit-box; min-height: 52px; overflow: hidden; padding: 12px 14px 0; font-size: 14px; font-weight: 600; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .cover small { display: flex; align-items: center; gap: 7px; padding: 6px 14px 13px; color: var(--muted); font-size: 11.5px; }
 .cover small::before { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--tone); content: ""; }
+
+/* Compact enough that the whole of Home fits an ordinary window. */
+.home { gap: 16px; padding-top: 22px; padding-bottom: 20px; }
+.home h2 { margin-bottom: 8px; font-size: 17px; }
+.top h1 { font-size: 27px; }
+.top p { margin-top: 4px; font-size: 16px; }
+.lock { min-height: 150px; padding: 18px 20px; }
+.lock strong { font-size: 30px; }
+.lock i { width: 42px; height: 42px; }
+.week { gap: 8px; padding: 14px 18px; }
+.bars { min-height: 62px; }
+.card { min-height: 56px; padding: 10px 14px; }
+.task { min-height: 116px; }
+.loading, .loading > div { height: 90px; min-height: 90px; }
+.sectionHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.sectionHead h2 { margin: 0; }
+.oldChip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 999px; padding: 5px 11px; color: var(--amber); font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.oldChip:hover { border-color: var(--amber-dim); }
+.cover { width: 196px; }
+.cover i { height: 98px; }
+.cover em { font-size: 52px; }
+.cover span { min-height: 46px; padding-top: 9px; font-size: 13.5px; }
+.cover small { padding-bottom: 10px; }
+.cover canvas { width: 100%; height: auto; align-self: flex-start; }
+.cover i > .paper { display: -webkit-box; width: 100%; height: auto; min-height: 0; align-self: flex-start; overflow: hidden; margin: 10px 12px 0; padding: 0; color: rgba(242, 239, 230, 0.7); font-size: 10.5px; font-weight: 400; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
+
+/* The focus card's art: part of a timer leaving the corner. */
+.lock::after { display: none; }
+.timerArt { position: absolute; right: -46px; bottom: -58px; width: 230px; height: 230px; color: #14100a; pointer-events: none; }
+
+/* Each digit's slot is as wide as the widest digit in this serif, so zeros never touch. */
+.digit { width: 0.74em; }
+.colon { width: 0.34em; }

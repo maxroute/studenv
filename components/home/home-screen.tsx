@@ -16,10 +16,11 @@ import { useItems } from "@/hooks/useItems";
 import { usePlannerTasks } from "@/hooks/use-planner-tasks";
 import { prepareFocusOnTask } from "@/lib/client/focus-task";
 import { focusTotals, oldestOverdueLabel, weekSoFar } from "@/lib/client/home-summary";
-import { getYouTubePlaybackSource } from "@/lib/utils/youtube";
 import { openItemPage } from "@/lib/client/open-item-page";
 import { groupOpenTasks } from "@/lib/client/planner-tasks";
 import { dayKey, focusLabel } from "@/lib/client/study-calendar";
+import { CardPreview, type PreviewSource } from "./card-preview";
+import { TimerArt } from "./timer-art";
 import styles from "./home.module.css";
 
 type HomeTask = {
@@ -32,7 +33,7 @@ type HomeTask = {
   estimatedDuration: number | null;
 };
 
-type ContinueEntry = { key: string; kind: "Page" | "Board" | "PDF" | "Video" | "Link"; title: string; updatedAt: string; open: () => void; image?: string };
+type ContinueEntry = { key: string; kind: "Page" | "Board" | "PDF" | "Video" | "Link"; title: string; updatedAt: string; open: () => void; source: PreviewSource };
 
 const CONTINUE_LIMIT = 8;
 const TODAY_LIMIT = 8;
@@ -150,11 +151,6 @@ function ago(value: string, now: Date) {
 const taskDetail = (task: HomeTask) =>
   [task.dueTime ? to12Hour(task.dueTime) : null, task.estimatedDuration ? `${task.estimatedDuration} min` : null, task.category.charAt(0).toUpperCase() + task.category.slice(1)].filter(Boolean).join(" · ");
 
-function thumbnailFor(url: string | null | undefined): string | undefined {
-  const videoId = url ? getYouTubePlaybackSource(url)?.videoId : null;
-  return videoId ? `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/mqdefault.jpg` : undefined;
-}
-
 /** Home answers: what needs attention, and what should I do now? The Planner holds the rest. */
 export function HomeScreen() {
   const router = useRouter();
@@ -180,8 +176,8 @@ export function HomeScreen() {
 
   const continueEntries = useMemo<ContinueEntry[]>(() => {
     const entries: ContinueEntry[] = [
-      ...(pages.data ?? []).map((page) => ({ key: `page:${page.id}`, kind: "Page" as const, title: page.title || "Untitled", updatedAt: page.updatedAt, open: () => router.push(`/notes/${page.id}`) })),
-      ...(boards.data ?? []).map((board) => ({ key: `board:${board.id}`, kind: "Board" as const, title: board.title || "Untitled board", updatedAt: board.updatedAt, open: () => router.push(`/workspaces/${board.id}`) })),
+      ...(pages.data ?? []).map((page) => ({ key: `page:${page.id}`, kind: "Page" as const, title: page.title || "Untitled", updatedAt: page.updatedAt, open: () => router.push(`/notes/${page.id}`), source: { type: "page" as const, id: page.id } })),
+      ...(boards.data ?? []).map((board) => ({ key: `board:${board.id}`, kind: "Board" as const, title: board.title || "Untitled board", updatedAt: board.updatedAt, open: () => router.push(`/workspaces/${board.id}`), source: { type: "board" as const, id: board.id } })),
       // Pages are already listed above; these are the saved files and links.
       ...items
         .filter((item) => item.type !== "note")
@@ -191,8 +187,7 @@ export function HomeScreen() {
           title: item.title || "Untitled",
           updatedAt: String(item.updatedAt ?? item.createdAt),
           open: () => void openItemPage(item, router.push),
-          // A YouTube video's own picture is its cover.
-          image: thumbnailFor(item.url),
+          source: { type: "item" as const, id: item.id, itemType: item.type, url: item.url, excerpt: item.excerpt },
         })),
     ];
     return entries.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).slice(0, CONTINUE_LIMIT);
@@ -257,12 +252,14 @@ export function HomeScreen() {
             <strong>
               <FocusClock /> left
             </strong>
+            <TimerArt />
             <i aria-hidden="true"><Play size={22} /></i>
           </Link>
         ) : (
           <button type="button" className={styles.lock} onClick={() => (next ? start(next) : router.push("/dashboard/focus"))}>
             <small>{next ? next.title : "Focus session"}</small>
             <strong>Start focus</strong>
+            <TimerArt />
             <i aria-hidden="true"><Play size={22} /></i>
           </button>
         )}
@@ -287,7 +284,16 @@ export function HomeScreen() {
       </div>
 
       <section aria-labelledby="homeToday">
-        <h2 id="homeToday">Today</h2>
+        <div className={styles.sectionHead}>
+          <h2 id="homeToday">Today</h2>
+          {overdue.count > 0 ? (
+            <Link href="/dashboard/planner" className={styles.oldChip}>
+              <Clock size={13} aria-hidden="true" />
+              {overdue.count} old task{overdue.count === 1 ? "" : "s"}
+              <ArrowRight size={13} aria-hidden="true" />
+            </Link>
+          ) : null}
+        </div>
         {tasks.error && !tasks.data ? (
           <div className={styles.card}>
             <p className={styles.quiet}>Your tasks could not be loaded.</p>
@@ -318,18 +324,6 @@ export function HomeScreen() {
         )}
       </section>
 
-      {overdue.count > 0 ? (
-        <Link href="/dashboard/planner" className={styles.old}>
-          <Clock size={18} aria-hidden="true" />
-          <span>
-            {overdue.count} old task{overdue.count === 1 ? "" : "s"}
-          </span>
-          <em>
-            Review <ArrowRight size={13} aria-hidden="true" />
-          </em>
-        </Link>
-      ) : null}
-
       {continueEntries.length ? (
         <section aria-labelledby="homeContinue">
           <h2 id="homeContinue">Jump back in</h2>
@@ -339,12 +333,7 @@ export function HomeScreen() {
                 <li key={entry.key}>
                   <button type="button" className={styles.cover} data-kind={entry.kind} onClick={entry.open} title={now ? `${entry.kind} · ${ago(entry.updatedAt, now)}` : entry.kind}>
                     <i aria-hidden="true">
-                      {entry.image ? (
-                        // eslint-disable-next-line @next/next/no-img-element -- a remote YouTube thumbnail, already sized
-                        <img src={entry.image} alt="" loading="lazy" />
-                      ) : (
-                        <em>{Array.from(entry.title.trim())[0]?.toUpperCase() ?? "·"}</em>
-                      )}
+                      <CardPreview source={entry.source} title={entry.title} />
                     </i>
                     <span>{entry.title}</span>
                     <small>{now ? `${entry.kind} · ${ago(entry.updatedAt, now)}` : entry.kind}</small>
