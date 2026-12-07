@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { apiFetcher } from "@/lib/client/fetcher";
 import { askConfirm } from "@/components/notes/note-dialogs";
 import "@/components/notes/note-dialogs.css";
+import styles from "./notion-import-section.module.css";
 import { batchImport, type ImportBatch } from "@/lib/notes/obsidian-import";
 import { planNotionImport, type NotionFile, type NotionPlan } from "@/lib/notes/notion-import";
 import { listZipDeep, ZipError } from "@/lib/notes/zip-reader";
@@ -255,9 +256,29 @@ export function NotionImportSection() {
       <div className="panel-head">
         <h2>Import from Notion</h2>
         <p>
-          In Notion, open a page&apos;s ••• menu, choose Export, pick “Markdown &amp; CSV” with sub-pages included, then
-          choose the .zip here. Pages keep their sub-pages, databases become a page with a table of their rows, and links
-          between pages still work. Images and other files aren&apos;t imported yet.
+          Pages keep their sub-pages, databases become a page with a table of their rows, and links between pages still
+          work. Images and other files aren&apos;t imported yet.
+        </p>
+      </div>
+
+      <div className={styles.steps}>
+        <p className={styles.stepsTitle}>Export from Notion (works on the free plan)</p>
+        <ol>
+          <li>In Notion, open the page you want to bring over. Its sub-pages come with it.</li>
+          <li>
+            Click <strong>•••</strong> at the top right of the page and choose <strong>Export</strong>.
+          </li>
+          <li>
+            Set the format to <strong>Markdown &amp; CSV</strong> and turn on <strong>Include subpages</strong>.
+          </li>
+          <li>
+            Click <strong>Export</strong>. Notion downloads a .zip file; a big export may arrive as an email link instead.
+          </li>
+          <li>Back here, choose that .zip. There&apos;s no need to unzip it.</li>
+        </ol>
+        <p className={styles.stepsHint}>
+          To bring everything, export each top-level page this way, or use “Export all workspace content” in Notion&apos;s
+          Settings if your workspace shows it.
         </p>
       </div>
 
