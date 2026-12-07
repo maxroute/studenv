@@ -2,53 +2,57 @@
 
 import type { ReactNode } from "react";
 import useSWR from "swr";
-import { ArrowLeft, CalendarDays, CalendarPlus, CalendarSync, ChevronRight, FileText, Gem, ListChecks, type LucideIcon } from "lucide-react";
+import { ArrowLeft, CalendarPlus, ChevronRight, type LucideIcon } from "lucide-react";
 import { apiFetcher } from "@/lib/client/fetcher";
 import { CalendarFeedSection } from "@/components/settings/calendar-feed-section";
 import { NotionImportSection } from "@/components/settings/notion-import-section";
 import { ObsidianImportSection } from "@/components/settings/obsidian-import-section";
+import { brandIcon } from "./brand-icons";
 import styles from "./connectors-section.module.css";
 
 export type ConnectorId = "obsidian" | "notion" | "calendar-feed";
+
+/** A lucide icon or a brand mark. */
+type Mark = LucideIcon | ReturnType<typeof brandIcon>;
 
 type Ready = {
   id: ConnectorId;
   name: string;
   description: string;
-  icon: LucideIcon;
+  icon: Mark;
   panel: () => ReactNode;
 };
 
-type Soon = { name: string; description: string; icon: LucideIcon };
+type Soon = { name: string; description: string; icon: Mark };
 
 const READY: Ready[] = [
   {
     id: "obsidian",
     name: "Obsidian",
     description: "Import a vault: notes become pages, folders become collections.",
-    icon: Gem,
+    icon: brandIcon("obsidian"),
     panel: () => <ObsidianImportSection />,
   },
   {
     id: "notion",
     name: "Notion",
     description: "Import an export: pages keep their sub-pages, databases become tables.",
-    icon: FileText,
+    icon: brandIcon("notion"),
     panel: () => <NotionImportSection />,
   },
   {
     id: "calendar-feed",
     name: "Apple & Google Calendar",
     description: "See your planner tasks in your calendar app with a private link.",
-    icon: CalendarDays,
+    icon: brandIcon("googleCalendar"),
     panel: () => <CalendarFeedSection />,
   },
 ];
 
 const SOON: Soon[] = [
   { name: "Calendar subscriptions", description: "Show a school timetable or any calendar link in your Planner.", icon: CalendarPlus },
-  { name: "Google Calendar sync", description: "Keep events and tasks in step with your Google Calendar.", icon: CalendarSync },
-  { name: "Todoist", description: "Bring your Todoist tasks into the Planner.", icon: ListChecks },
+  { name: "Google Calendar sync", description: "Keep events and tasks in step with your Google Calendar.", icon: brandIcon("googleCalendar") },
+  { name: "Todoist", description: "Bring your Todoist tasks into the Planner.", icon: brandIcon("todoist") },
 ];
 
 export const CONNECTOR_IDS: readonly ConnectorId[] = READY.map((connector) => connector.id);
