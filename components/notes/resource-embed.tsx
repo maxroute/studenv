@@ -5,6 +5,7 @@ import Link from "next/link";
 import useSWR from "swr";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { ExternalLink, FileText, Globe, LayoutDashboard, Loader2, Music, PlayCircle, StickyNote } from "lucide-react";
+import { usePlaybackStore } from "@/hooks/usePlaybackStore";
 import { parseRef } from "@/lib/refs/ref-grammar";
 import { buildYouTubeEmbedUrl, getYouTubePlaybackSource } from "@/lib/utils/youtube";
 import { isDirectMediaLikeUrl } from "@/lib/utils/asset-links";
@@ -114,6 +115,12 @@ function useResolved(ref: string | null): Resolved {
   return { kind: "missing", message: `“${ref}” cannot be shown here yet.` };
 }
 
+function playInApp(ref: string, title: string, url: string) {
+  const parsed = parseRef(ref);
+  if (parsed?.type === "item") usePlaybackStore.getState().openPlayer(parsed.id);
+  else if (parsed?.type === "asset") usePlaybackStore.getState().openUpload({ id: parsed.id, title, url });
+}
+
 /** The view of an `embed` block: whatever the reference points at, shown as what it is. */
 export function ResourceEmbedView({ node, editor, getPos, selected }: NodeViewProps) {
   const ref = typeof node.attrs.ref === "string" ? node.attrs.ref : null;
@@ -161,7 +168,15 @@ export function ResourceEmbedView({ node, editor, getPos, selected }: NodeViewPr
           ) : (
             <video src={resolved.src} controls preload="metadata" playsInline />
           )}
-          <div className="note-resource-caption"><PlayCircle size={14} /> {resolved.title}</div>
+          <div className="note-resource-caption">
+            <PlayCircle size={14} /> {resolved.title}
+            {resolved.youtube && ref ? (
+              // Studenv's own player: remembers the place, keeps playing in the background.
+              <button type="button" className="note-resource-play" onClick={() => playInApp(ref, resolved.title, resolved.src)}>
+                Play in Studenv
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : resolved.kind === "audio" ? (
         <div className="note-resource-card">
