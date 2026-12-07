@@ -2205,3 +2205,78 @@
 .note-prose .note-youtube-address { display: none; }
 
 .notes-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
+/* A file's page, open beside its viewer */
+.file-note-button {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 11999;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid rgba(245, 166, 35, 0.4);
+  border-radius: 999px;
+  background: #1a1710;
+  padding: 10px 16px;
+  color: #fff2dc;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+body.file-note-open [data-file-viewer] {
+  right: min(480px, 50vw) !important;
+}
+
+body.file-note-open .note-side-panel {
+  width: min(480px, 50vw);
+}
+
+body.file-note-open .playback-card.expanded {
+  width: calc(100% - 16px);
+}
+
+/* Narrow screens: the file on top, its page underneath. */
+@media (max-width: 767px) {
+  body.file-note-open [data-file-viewer] {
+    right: 0 !important;
+    bottom: 50dvh !important;
+  }
+
+  body.file-note-open .note-side-panel {
+    top: 50dvh;
+    width: 100vw;
+  }
+
+  body.file-note-open .playback-card.expanded {
+    top: 4px;
+    left: 4px;
+    right: 4px;
+    width: auto;
+    height: calc(50dvh - 8px);
+    max-height: calc(50dvh - 8px);
+    padding: 8px;
+  }
+}
+
+/* With the page open, the video takes the room its details had. */
+body.file-note-open .playback-card.expanded {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+body.file-note-open .playback-card.expanded .playback-side-panel,
+body.file-note-open .playback-card.expanded .playback-stage-meta {
+  display: none;
+}
+
+body.file-note-open .playback-card.expanded .playback-stage-frame {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 100%;
+  aspect-ratio: auto;
+}
+
+body.file-note-open .playback-video-minimize {
+  display: inline-flex;
+}

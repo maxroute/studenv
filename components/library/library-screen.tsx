@@ -13,6 +13,7 @@ import { PageLoader } from "@/components/ui/page-loader";
 import { useShellStore } from "@/components/shell/shell-store";
 import { askConfirm } from "@/components/notes/note-dialogs";
 import { PageMenu, send } from "./page-menu";
+import { FileNote } from "@/components/notes/file-note";
 import { useOpenPages } from "./use-open-pages";
 import { itemPdfAssetId } from "@/lib/client/pdf-asset";
 import { usePlaybackStore } from "@/hooks/usePlaybackStore";
@@ -92,8 +93,8 @@ export function LibraryScreen() {
   const storage = useSWR<{ usedBytes: number; limitBytes: number | null }>("/api/library/storage", dataFetcher);
   const { collections, createCollection } = useCollections();
   const [collectionOpen, setCollectionOpen] = useState(false);
-  const [viewing, setViewing] = useState<ViewableFile | null>(null);
-  const [readingPdf, setReadingPdf] = useState<{ assetId: string; title: string } | null>(null);
+  const [viewing, setViewing] = useState<(ViewableFile & { assetId?: string }) | null>(null);
+  const [readingPdf, setReadingPdf] = useState<{ assetId: string; title: string; itemId?: string } | null>(null);
   // Choosing pages to delete together: rows get a checkbox, and a tap ticks instead of opening.
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -176,7 +177,7 @@ export function LibraryScreen() {
     if (item.type !== "pdf") return false;
     const assetId = await itemPdfAssetId(item.id);
     if (!assetId) return false;
-    setReadingPdf({ assetId, title: item.title });
+    setReadingPdf({ assetId, title: item.title, itemId: item.id });
     return true;
   }
 
@@ -189,7 +190,7 @@ export function LibraryScreen() {
       return;
     }
     if (!viewerType.startsWith("video/") && !viewerType.startsWith("audio/")) {
-      setViewing({ url: fallback, name: title, mimeType: viewerType });
+      setViewing({ url: fallback, name: title, mimeType: viewerType, assetId });
       return;
     }
     const response = await fetch(`/api/assets/${encodeURIComponent(assetId)}`).catch(() => null);
@@ -197,7 +198,7 @@ export function LibraryScreen() {
     const contentUrl = typeof json?.contentUrl === "string" ? json.contentUrl : fallback;
     // YouTube plays in the app's own video player, like saved videos.
     if (getYouTubePlaybackSource(contentUrl)) usePlaybackStore.getState().openUpload({ id: assetId, title, url: contentUrl });
-    else setViewing({ url: contentUrl, name: title, mimeType: typeof json?.mimeType === "string" && json.mimeType ? json.mimeType : viewerType });
+    else setViewing({ assetId, url: contentUrl, name: title, mimeType: typeof json?.mimeType === "string" && json.mimeType ? json.mimeType : viewerType });
   }
 
   async function openFromFiles(item: ItemRecord) {
@@ -615,6 +616,8 @@ export function LibraryScreen() {
         }}
       />
       {viewing ? <FileViewer file={viewing} onClose={() => setViewing(null)} /> : null}
+      {viewing?.assetId ? <FileNote fileRef={`asset:${viewing.assetId}`} /> : null}
+      {readingPdf ? <FileNote fileRef={readingPdf.itemId ? `item:${readingPdf.itemId}` : `asset:${readingPdf.assetId}`} /> : null}
       {readingPdf ? <PdfViewer assetId={readingPdf.assetId} title={readingPdf.title} onClose={() => setReadingPdf(null)} /> : null}
     </div>
   );
