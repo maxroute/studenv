@@ -9,10 +9,11 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
-import { ChevronDown, ChevronUp, Eraser, Hand, Highlighter, Minus, PenLine, Plus, Redo2, Search, StickyNote, Underline, Undo2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Eraser, Hand, Highlighter, Minus, PenLine, Plus, Redo2, Search, StickyNote, Underline, Undo2, X, AlignLeft, Pin } from "lucide-react";
 import { getClientPdfJs } from "@/lib/utils/pdf";
 import { applyMarkOps, markAt, thinPoints, roundFraction, type Mark, type MarkColor, type MarkOp } from "@/lib/pdf/marks";
 import { findOnPage, isPdfTextItem, normalizeQuery, type MatchBox, type PdfTextItem, type ViewportTransform } from "@/lib/pdf/search";
+import { useRanganStore } from "@/hooks/use-rangan-store";
 import styles from "./study-pdf-viewer.module.css";
 
 type Tool = "hand" | "highlight" | "pen" | "underline" | "note" | "eraser";
@@ -63,7 +64,19 @@ function isPageMarksList(value: unknown): value is SavedPage[] {
   return Array.isArray(value) && value.every(isSavedPage);
 }
 
-export function StudyPdfViewer({ assetId, title, onClose }: { assetId: string; title: string; onClose: () => void }) {
+type StudyPdfViewerProps = {
+  assetId: string;
+  title: string;
+  onClose: () => void;
+  /** Pins a page into the open page; the viewer stays open so more can be pinned. */
+  onPin?: (page: number) => void;
+  initialPage?: number;
+  /** Opened from a page or from Rangan: sits above their panels. */
+  onTop?: boolean;
+};
+
+export function StudyPdfViewer({ assetId, title, onClose, onPin, initialPage = 1, onTop = false }: StudyPdfViewerProps) {
+  const [pinned, setPinned] = useState<number | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pages, setPages] = useState<PageInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -377,6 +390,26 @@ export function StudyPdfViewer({ assetId, title, onClose }: { assetId: string; t
     setPageInput(String(number));
   };
 
+  // Open on the page asked for, once the pages are laid out.
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || initialPage <= 1 || pages.length === 0) return;
+    jumped.current = true;
+    requestAnimationFrame(() => document.getElementById(`pdf-page-${assetId}-${initialPage}`)?.scrollIntoView({ block: "start" }));
+  }, [assetId, initialPage, pages]);
+
+  const pin = () => {
+    onPin?.(currentPage);
+    setPinned(currentPage);
+    window.setTimeout(() => setPinned((value) => (value === currentPage ? null : value)), 1600);
+  };
+
+  // The reader sits above Rangan's panel here, so it closes before the summary opens.
+  const summarize = () => {
+    window.history.back();
+    void useRanganStore.getState().summarize(`asset:${assetId}`, `Summarize “${title}”`);
+  };
+
   const pointOf = (event: ReactPointerEvent<SVGSVGElement>): [number, number] => {
     const box = event.currentTarget.getBoundingClientRect();
     return [roundFraction((event.clientX - box.left) / box.width), roundFraction((event.clientY - box.top) / box.height)];
@@ -444,10 +477,18 @@ export function StudyPdfViewer({ assetId, title, onClose }: { assetId: string; t
   const colorTool = tool === "hand" || tool === "eraser" ? null : tool;
 
   return createPortal(
-    <div className={styles.viewer} data-file-viewer="" role="dialog" aria-modal="true" aria-label={title}>
+    <div className={styles.viewer} style={onTop ? { zIndex: 12500 } : undefined} data-file-viewer="" role="dialog" aria-modal="true" aria-label={title}>
       <header className={styles.head}>
         <span className={styles.title}>{title}</span>
         <span className={styles.status} aria-live="polite">{saveState === "saving" ? "Saving…" : saveState === "error" ? "Not saved, retrying" : "Saved"}</span>
+        {onPin ? (
+          <button type="button" className={styles.action} onClick={pin} disabled={pages.length === 0}>
+            <Pin aria-hidden="true" /> {pinned === currentPage ? "Pinned" : `Pin page ${currentPage}`}
+          </button>
+        ) : null}
+        <button type="button" className={styles.action} onClick={summarize} disabled={pages.length === 0}>
+          <AlignLeft aria-hidden="true" /> Summarize
+        </button>
         <button type="button" className={styles.iconButton} onClick={() => (searchOpen ? closeSearch() : openSearch())} aria-label="Search in PDF" aria-pressed={searchOpen} title="Search (Ctrl+F)">
           <Search aria-hidden="true" />
         </button>
