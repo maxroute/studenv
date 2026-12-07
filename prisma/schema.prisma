@@ -80,6 +80,7 @@ model User {
   updatedAt           DateTime     @updatedAt
   tasks               Task[]
   notes               Note[]
+  noteProperties      NoteProperty[]
   flashcards          Flashcard[]
   flashcardReviews    FlashcardReview[]
   flashcardReviewLogs FlashcardReviewLog[]
@@ -733,6 +734,10 @@ model Note {
   parent    Note?          @relation("NoteTree", fields: [parentId], references: [id], onDelete: Restrict)
   children  Note[]         @relation("NoteTree")
   revisions NoteRevision[]
+  /// When this page is a database: the properties its pages carry.
+  properties     NoteProperty[]      @relation("NoteDatabaseProperties")
+  /// This page's own values for its database's properties.
+  propertyValues NotePropertyValue[]
 
   @@index([ownerId, parentId, sortKey])
   @@index([ownerId, updatedAt(sort: Desc)])
@@ -872,4 +877,52 @@ model RanganChunk {
   @@index([ownerId])
   @@index([sourceType, sourceId])
   @@index([ownerId, embeddedAt])
+}
+
+enum NotePropertyType {
+  text
+  url
+  checkbox
+  select
+  multi_select
+  date
+  number
+  page
+}
+
+/// A property of a database page (Notion's columns): the pages under it each carry a value.
+model NoteProperty {
+  id          String           @id @default(cuid())
+  ownerId     String
+  /// The page that is the database.
+  databaseId  String
+  name        String           @db.VarChar(200)
+  type        NotePropertyType
+  /// Select and multi-select options, [{ id, name, color }] (lib/notes/properties.ts).
+  optionsJson String           @default("[]") @db.Text
+  /// Fractional index among the database's properties.
+  sortKey     String           @db.VarChar(64)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  owner    User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  database Note                @relation("NoteDatabaseProperties", fields: [databaseId], references: [id], onDelete: Cascade)
+  values   NotePropertyValue[]
+
+  @@index([databaseId, sortKey])
+  @@index([ownerId])
+}
+
+/// One page's value for one property. The shape follows the property's type (lib/notes/properties.ts).
+model NotePropertyValue {
+  noteId     String
+  propertyId String
+  valueJson  String       @db.Text
+  updatedAt  DateTime     @updatedAt
+
+  note     Note         @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  property NoteProperty @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@id([noteId, propertyId])
+  @@index([propertyId])
 }
