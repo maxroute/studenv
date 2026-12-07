@@ -123,13 +123,7 @@ export function StudyPdfViewer({ assetId, title, onClose }: { assetId: string; t
     let active = true;
     let task: PDFDocumentLoadingTask | null = null;
     (async () => {
-      const [pdfjs, response, marksResponse] = await Promise.all([
-        getClientPdfJs(),
-        fetch(`/api/assets/${encodeURIComponent(assetId)}/content`),
-        fetch(`/api/assets/${encodeURIComponent(assetId)}/marks`),
-      ]);
-      if (response.status === 404) throw new Error("This PDF's file is missing. Try uploading it again.");
-      if (!response.ok) throw new Error("The PDF could not be opened.");
+      const [pdfjs, marksResponse] = await Promise.all([getClientPdfJs(), fetch(`/api/assets/${encodeURIComponent(assetId)}/marks`)]);
       const marksJson: unknown = await marksResponse.json().catch(() => null);
       const saved = marksJson && typeof marksJson === "object" && "data" in marksJson ? marksJson.data : null;
       if (isPageMarksList(saved)) {
@@ -138,20 +132,34 @@ export function StudyPdfViewer({ assetId, title, onClose }: { assetId: string; t
           versionsRef.current[entry.page] = entry.version;
         }
       }
-      const data = new Uint8Array(await response.arrayBuffer());
       if (!active) return;
-      const loading: PDFDocumentLoadingTask = pdfjs.getDocument({ data });
+      // Fetched in pieces as pages are needed, so a large book opens without downloading all of it first.
+      const loading: PDFDocumentLoadingTask = pdfjs.getDocument({
+        url: `/api/assets/${encodeURIComponent(assetId)}/content`,
+        rangeChunkSize: 1024 * 1024,
+        disableAutoFetch: true,
+        disableStream: true,
+      });
       task = loading;
       const document = await loading.promise;
-      const infos: PageInfo[] = [];
-      for (let number = 1; number <= document.numPages; number += 1) {
+      const aspectOf = async (number: number) => {
         const viewport = (await document.getPage(number)).getViewport({ scale: 1 });
-        infos.push({ aspect: viewport.height / viewport.width });
-      }
+        return viewport.height / viewport.width;
+      };
+      // Show at once, every page shaped like the first; the true shapes follow.
+      const first = await aspectOf(1);
       if (!active) return;
+      const infos: PageInfo[] = Array.from({ length: document.numPages }, () => ({ aspect: first }));
       setPdf(document);
       setPages(infos);
-    })().catch((reason: unknown) => active && setError(reason instanceof Error ? reason.message : "The PDF could not be opened."));
+      const measured: PageInfo[] = [{ aspect: first }];
+      for (let number = 2; number <= document.numPages && active; number += 1) measured.push({ aspect: await aspectOf(number) });
+      if (active && measured.some((page) => Math.abs(page.aspect - first) > 0.01)) setPages(measured);
+    })().catch((reason: unknown) => {
+      if (!active) return;
+      const gone = typeof reason === "object" && reason !== null && "status" in reason && reason.status === 404;
+      setError(gone ? "This PDF's file is missing. Try uploading it again." : "The PDF could not be opened. Please try again.");
+    });
     return () => {
       active = false;
       void task?.destroy();
