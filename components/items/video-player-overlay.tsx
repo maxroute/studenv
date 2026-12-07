@@ -10,6 +10,8 @@ import {
   MonitorUp,
   SkipBack,
   SkipForward,
+  RotateCcw,
+  RotateCw,
   Maximize2,
   Minimize2,
   Pause,
@@ -1396,10 +1398,7 @@ export function VideoPlayerOverlay() {
                 onTouchStart={() => revealVideoControls(2200)}
               >
                 <div className="playback-video-progress">
-                  <div className="playback-video-progress-meta">
-                    <span>{formatDuration(currentTime)}</span>
-                    <span>{duration > 0 ? formatDuration(duration) : "--:--"}</span>
-                  </div>
+                  <span className="playback-video-time">{formatDuration(currentTime)}</span>
 
                   {canUseAppControls ? (
                     <input
@@ -1418,6 +1417,8 @@ export function VideoPlayerOverlay() {
                       <div className="playback-progress-fill" style={{ width: `${progressPercent}%` }} />
                     </div>
                   )}
+
+                  <span className="playback-video-time">{duration > 0 ? formatDuration(duration) : "--:--"}</span>
                 </div>
 
                 <div className="playback-video-controls">
@@ -1432,6 +1433,25 @@ export function VideoPlayerOverlay() {
                           type="button"
                         >
                           {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+                        </button>
+
+                        <button
+                          aria-label={`Back ${SKIP_SECONDS} seconds`}
+                          className="playback-video-control"
+                          onClick={() => skipRef.current(-SKIP_SECONDS)}
+                          title={`Back ${SKIP_SECONDS} seconds (←)`}
+                          type="button"
+                        >
+                          <RotateCcw size={18} />
+                        </button>
+                        <button
+                          aria-label={`Forward ${SKIP_SECONDS} seconds`}
+                          className="playback-video-control"
+                          onClick={() => skipRef.current(SKIP_SECONDS)}
+                          title={`Forward ${SKIP_SECONDS} seconds (→)`}
+                          type="button"
+                        >
+                          <RotateCw size={18} />
                         </button>
 
                         {hasPlaylist ? (
@@ -1460,10 +1480,6 @@ export function VideoPlayerOverlay() {
                       </>
                     ) : null}
 
-                    <div className="playback-video-time">{progressLabel}</div>
-                  </div>
-
-                  <div className="playback-video-controls-right">
                     {canUseAppControls ? (
                       <div className="playback-video-volume">
                         <button
@@ -1488,7 +1504,9 @@ export function VideoPlayerOverlay() {
                         />
                       </div>
                     ) : null}
+                  </div>
 
+                  <div className="playback-video-controls-right">
                     {canUseAppControls ? (
                       <div className="playback-video-menu" ref={playbackRateMenuRef}>
                         <button
@@ -1538,7 +1556,7 @@ export function VideoPlayerOverlay() {
 
                     <button
                       aria-label="Keep playing in background"
-                      className="playback-video-control"
+                      className="playback-video-control playback-video-minimize"
                       onClick={minimizePlayer}
                       title="Background playback"
                       type="button"
