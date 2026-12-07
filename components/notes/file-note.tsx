@@ -5,7 +5,7 @@ import "./notes.css";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import useSWR from "swr";
-import { AlignLeft, FileText, Layers, Sparkles } from "lucide-react";
+import { FileText, Sparkles } from "lucide-react";
 import { useRanganStore } from "@/hooks/use-rangan-store";
 import { useNotePanelStore } from "@/hooks/use-note-panel-store";
 import { NotePanel } from "./note-panel";
@@ -27,8 +27,6 @@ export function FileNote({ fileRef }: { fileRef: string }) {
   const { data } = useSWR("/api/library/files", listFiles);
   const file = data?.find((entry) => entry.ref === fileRef);
   const page = file?.usedIn.find((use) => use.type === "page");
-  // Summaries and quizzes need a file's text: PDFs and videos with a transcript.
-  const studyable = file?.kind === "pdf" || file?.kind === "video";
   const open = useNotePanelStore((state) => state.noteId !== null);
   const openPage = useNotePanelStore((state) => state.open);
   const close = useNotePanelStore((state) => state.close);
@@ -42,10 +40,8 @@ export function FileNote({ fileRef }: { fileRef: string }) {
   useEffect(() => close, [close, fileRef]);
 
   /** Opens Rangan beside the file, so the student never leaves it. */
-  function rangan(question?: string) {
-    const store = useRanganStore.getState();
-    store.openPanel();
-    if (question) void store.ask(question);
+  function rangan() {
+    useRanganStore.getState().openPanel();
   }
 
   if (!file) return null;
@@ -62,22 +58,10 @@ export function FileNote({ fileRef }: { fileRef: string }) {
           Study
         </summary>
         <div className="file-actions-list">
-        <button type="button" className="file-note-button" onClick={() => rangan()}>
+        <button type="button" className="file-note-button" onClick={rangan}>
           <Sparkles size={18} aria-hidden="true" />
           Ask Rangan
         </button>
-        {studyable ? (
-          <>
-            <button type="button" className="file-note-button" onClick={() => rangan(`Summarise "${file.title}" from my library.`)}>
-              <AlignLeft size={18} aria-hidden="true" />
-              Summary
-            </button>
-            <button type="button" className="file-note-button" onClick={() => rangan(`Quiz me on "${file.title}" from my library.`)}>
-              <Layers size={18} aria-hidden="true" />
-              Quiz me
-            </button>
-          </>
-        ) : null}
         {page ? (
           <button type="button" className="file-note-button" onClick={() => openPage(page.id)} aria-label={`Open the page ${page.title}`} title={page.title}>
             <FileText size={18} aria-hidden="true" />
