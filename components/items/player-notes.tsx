@@ -1,0 +1,149 @@
+"use client";
+
+import "@/components/notes/notes.css";
+
+import { useEffect, useState, type MouseEvent } from "react";
+import { usePathname } from "next/navigation";
+import useSWR from "swr";
+import toast from "react-hot-toast";
+import { FilePlus2, Pin, Sparkles } from "lucide-react";
+import { NoteView, type NoteListEntry } from "@/components/notes/notes-app";
+import { useOpenPage } from "@/hooks/use-open-page";
+import { useRanganStore } from "@/hooks/use-rangan-store";
+import { itemPdfAssetId } from "@/lib/client/pdf-asset";
+
+type FileUse = { ref: string; title: string; usedIn: Array<{ type: "page" | "board"; id: string }> };
+
+async function getData<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  const json = await response.json().catch(() => null);
+  if (!response.ok || !json?.ok) throw new Error("Not available");
+  return json.data;
+}
+
+const clock = (seconds: number) => {
+  const whole = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(whole / 3600);
+  const m = Math.floor((whole % 3600) / 60);
+  const s = String(whole % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+};
+
+/** The moment a pinned link points at in this video, or null for any other link. */
+function momentIn(href: string, videoId: string): number | null {
+  try {
+    const url = new URL(href);
+    const time = url.searchParams.get("t");
+    return url.hostname === "youtu.be" && url.pathname === `/${videoId}` && time && /^\d+$/.test(time) ? Number(time) : null;
+  } catch {
+    return null;
+  }
+}
+
+type Props = {
+  /** `item:<id>` or `asset:<id>`, as the Library lists the video. */
+  fileRef: string;
+  videoId: string | null;
+  currentTime: number;
+  onSeek: (seconds: number) => void;
+};
+
+/**
+ * The video's own page, beside it: write while watching, pin the moment being
+ * watched (tap it later to jump back), and ask Rangan about this video.
+ */
+export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
+  const files = useSWR<FileUse[]>("/api/library/files", getData);
+  const file = files.data?.find((entry) => entry.ref === fileRef);
+  const noteId = file?.usedIn.find((use) => use.type === "page")?.id ?? null;
+  const notes = useSWR<NoteListEntry[]>(noteId ? "/api/notes" : null, getData);
+  const [busy, setBusy] = useState(false);
+  // Opened from this very page: it is already behind the player, and a second
+  // editor of it would save over the first. Pins go into the one behind.
+  const behind = usePathname() === `/notes/${noteId}`;
+  const [type, id] = fileRef.split(":");
+
+  // Leaving the video, Rangan stops looking at it.
+  useEffect(() => () => useRanganStore.getState().setFile(null), [fileRef]);
+
+  async function startNotes() {
+    setBusy(true);
+    const response = await fetch(`/api/${type === "item" ? "items" : "assets"}/${encodeURIComponent(id)}/page`, { method: "POST" }).catch(() => null);
+    if (!response?.ok) toast.error("The page could not be made.");
+    await files.mutate();
+    setBusy(false);
+  }
+
+  async function askRangan(title: string) {
+    setBusy(true);
+    const assetId = type === "asset" ? id : await itemPdfAssetId(id);
+    if (assetId) await fetch(`/api/assets/${encodeURIComponent(assetId)}/transcript`, { method: "POST" }).catch(() => null);
+    setBusy(false);
+    if (!assetId) {
+      toast.error("Rangan can't read this video yet.");
+      return;
+    }
+    const store = useRanganStore.getState();
+    store.setFile({ ref: `asset:${assetId}`, title });
+    store.openPanel();
+  }
+
+  function pinMoment() {
+    const page = useOpenPage.getState().page;
+    if (!page || page.noteId !== noteId || !videoId || !page.editor.isEditable) {
+      toast.error("The page is still opening.");
+      return;
+    }
+    const at = Math.floor(currentTime);
+    page.editor
+      .chain()
+      .insertContentAt(page.editor.state.doc.content.size, {
+        type: "paragraph",
+        content: [
+          { type: "text", text: `▶ ${clock(at)}`, marks: [{ type: "link", attrs: { href: `https://youtu.be/${videoId}?t=${at}` } }] },
+          { type: "text", text: " " },
+        ],
+      })
+      .run();
+    toast.success(`${clock(at)} pinned to your notes.`);
+  }
+
+  // A pinned moment jumps the video instead of opening YouTube.
+  function onClick(event: MouseEvent) {
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    const at = link && videoId ? momentIn(link.getAttribute("href") ?? "", videoId) : null;
+    if (at === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onSeek(at);
+  }
+
+  // A video that isn't saved in the Library has nowhere to keep notes.
+  if (!file) return null;
+  return (
+    <section className="player-notes" aria-label="Notes for this video">
+      <div className="player-notes-bar">
+        <strong>Notes</strong>
+        {noteId && videoId ? (
+          <button type="button" onClick={pinMoment}>
+            <Pin size={14} aria-hidden="true" /> Pin {clock(currentTime)}
+          </button>
+        ) : null}
+        <button type="button" disabled={busy} onClick={() => void askRangan(file.title)}>
+          <Sparkles size={14} aria-hidden="true" /> Ask Rangan
+        </button>
+      </div>
+      {noteId && behind ? (
+        <p className="player-notes-behind">These notes are the page behind the player. Pins are added to it; minimise the video to write.</p>
+      ) : noteId ? (
+        <div className="player-notes-body" onClickCapture={onClick}>
+          <NoteView key={noteId} noteId={noteId} notes={notes.data ?? []} onSaved={() => void notes.mutate()} embedded />
+        </div>
+      ) : (
+        <button type="button" className="player-notes-start" disabled={busy} onClick={() => void startNotes()}>
+          <FilePlus2 size={16} aria-hidden="true" /> Start notes
+        </button>
+      )}
+    </section>
+  );
+}

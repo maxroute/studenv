@@ -167,10 +167,8 @@ function PageVideo({ videoRef, title, src, youtube, onOpenFile }: { videoRef: st
 
   return (
     <div className="note-resource-media">
-      <button type="button" className="note-resource-play" onClick={carryOn}>
-        <PlayCircle size={16} aria-hidden="true" />
-        {youtube ? "Play in Studenv" : "Open in Studenv"}
-      </button>
+      {/* The button sits on the video, just above YouTube's own "Watch on YouTube". */}
+      <div className="note-resource-frame">
       {youtube ? (
         <iframe
           ref={frame}
@@ -184,6 +182,11 @@ function PageVideo({ videoRef, title, src, youtube, onOpenFile }: { videoRef: st
       ) : (
         <video ref={video} src={src} controls preload="metadata" playsInline />
       )}
+        <button type="button" className="note-resource-play" onClick={carryOn}>
+          <PlayCircle size={16} aria-hidden="true" />
+          {youtube ? "Play in Studenv" : "Open in Studenv"}
+        </button>
+      </div>
       <div className="note-resource-caption"><PlayCircle size={14} /> {title}</div>
     </div>
   );

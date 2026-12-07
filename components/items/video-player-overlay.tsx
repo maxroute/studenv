@@ -1,11 +1,9 @@
 "use client";
 
 import clsx from "clsx";
-import { FileNote } from "@/components/notes/file-note";
+import { PlayerNotes } from "@/components/items/player-notes";
 import {
-  AudioLines,
   CheckCircle2,
-  Clock3,
   ExternalLink,
   Gauge,
   SkipBack,
@@ -412,6 +410,14 @@ export function VideoPlayerOverlay() {
     savedProgress?.duration && savedProgress.duration - (savedProgress.seconds ?? 0) < 3
       ? 0
       : savedProgress?.seconds ?? 0;
+  // Said once, when the video opens where it was left.
+  const resumedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeItemId || resumedRef.current === activeItemId) return;
+    resumedRef.current = activeItemId;
+    if (savedResumeTime > 3) toast(`Resumed from ${formatDuration(savedResumeTime)}`, { id: "playback-resumed" });
+  }, [activeItemId, savedResumeTime]);
+
   const progressPercent = duration > 0 ? Math.min((currentTime / duration) * 100, 100) : 0;
   const sourceLabel = getSourceLabel(item);
   const statusLabel = item ? getStatusLabel(item.status) : "Unread";
@@ -421,20 +427,6 @@ export function VideoPlayerOverlay() {
     duration > 0
       ? `${formatDuration(currentTime)} / ${formatDuration(duration)}`
       : formatDuration(currentTime);
-  const resumeLabel = playlistReport?.totalVideos
-    ? playlistReport.status
-    : hasPlaylist
-      ? "Playlist ready"
-      : hasSavedProgress
-        ? `Resume from ${formatDuration(savedResumeTime)}`
-        : "Fresh start";
-  const playerStateLabel = hasCompleted
-    ? "Completed"
-    : isPlaying
-      ? "Playing"
-      : hasSavedProgress
-        ? "Paused"
-        : "Ready";
   const canUseAppControls = !useIframeFallback && isPlayerReady;
   const playbackRateOptions = useMemo(
     () =>
@@ -555,6 +547,8 @@ export function VideoPlayerOverlay() {
       }
 
       if (event.key === "Escape") {
+        // Escape while writing in the notes stays with the notes.
+        if (event.target instanceof HTMLElement && event.target.isContentEditable) return;
         if (isPlaybackRateOpen) {
           setIsPlaybackRateOpen(false);
           return;
@@ -1363,21 +1357,10 @@ export function VideoPlayerOverlay() {
         type="button"
       />
 
-      {isExpanded ? <FileNote fileRef={isUploadPlaybackId(activeItemId) ? activeItemId : `item:${activeItemId}`} /> : null}
 
       <section className={clsx("playback-card", isExpanded ? "expanded" : "minimized")}>
         <div className="playback-stage-column">
-          <div className="playback-stage-meta">
-            <div className="playback-pill accent">
-              <AudioLines size={14} />
-              Focus Playback
-            </div>
-            <div className="playback-pill">
-              <Clock3 size={14} />
-              {resumeLabel}
-            </div>
-            <div className="playback-pill">{playerStateLabel}</div>
-          </div>
+          <div className="playback-stage-meta" />
 
           <div
             className="playback-stage-frame"
@@ -1818,15 +1801,23 @@ export function VideoPlayerOverlay() {
             </div>
           ) : null}
 
-          <div className="playback-insight-card">
-            <div className="playback-panel-head">
-              <span>{item.notes?.trim() ? "Your notes" : "Context"}</span>
+          {insightCopy ? (
+            <div className="playback-insight-card">
+              <div className="playback-panel-head">
+                <span>{item.notes?.trim() ? "Your notes" : "Context"}</span>
+              </div>
+              <p>{insightCopy}</p>
             </div>
-            <p>
-              {insightCopy ||
-                "Add notes on the dashboard and they will show up here so the player becomes part of your study flow, not a detached modal."}
-            </p>
-          </div>
+          ) : null}
+
+          {isExpanded ? (
+            <PlayerNotes
+              fileRef={isUploadPlaybackId(activeItemId) ? activeItemId : `item:${activeItemId}`}
+              videoId={playbackSource?.videoId ?? null}
+              currentTime={currentTime}
+              onSeek={handleSeek}
+            />
+          ) : null}
 
           {item.tags.length ? (
             <div className="playback-tag-list">
@@ -1838,16 +1829,12 @@ export function VideoPlayerOverlay() {
             </div>
           ) : null}
 
-          <div className="playback-system-note">
-            <Sparkles size={16} />
-            <span>
-              {useIframeFallback
-                ? "Fallback mode keeps the video available, but precise progress syncing depends on the YouTube API."
-                : hasPlaylist
-                  ? "This item is a playlist, so the app keeps a running completion report while Previous and Next stay available."
-                  : "Finish the video and it will automatically be marked as done. Minimize the player anytime to keep it running in the background."}
-            </span>
-          </div>
+          {useIframeFallback ? (
+            <div className="playback-system-note">
+              <Sparkles size={16} />
+              <span>Fallback mode keeps the video available, but precise progress syncing depends on the YouTube API.</span>
+            </div>
+          ) : null}
 
           {playerError ? <div className="playback-error">{playerError}</div> : null}
         </aside>
