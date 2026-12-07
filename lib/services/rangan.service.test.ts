@@ -1353,3 +1353,19 @@ test("asked to make a note with no topic, Rangan asks what it should be about an
   assert.equal(fake.searches.length, 0, "nothing is searched");
   assert.equal(fake.sent.length, 0, "no model writes anything");
 });
+
+test("a question about the open file reads only that file", async () => {
+  const { deps, sent, searches, loads } = fakeDeps({ sources: { "transcript:v1": { title: "YouTube video", passages: pagePassages(2) } } });
+  await createRanganService(deps).ask("u1", { question: "Summarise this", file: { ref: "asset:v1" } });
+  assert.deepEqual(searches, [], "the library is not searched");
+  assert.deepEqual(loads, ["pdf:v1", "transcript:v1"]);
+  assert.match(sent[0].at(-1)?.content ?? "", /Answer from these passages of that file only/);
+});
+
+test("a file with no text costs no question", async () => {
+  const { deps, sent } = fakeDeps({ sources: {} });
+  const rangan = createRanganService(deps);
+  await assert.rejects(rangan.ask("u1", { question: "Explain", file: { ref: "asset:none" } }), (error: { status?: number }) => error.status === 404);
+  assert.equal(sent.length, 0);
+  assert.equal((await rangan.getUsage("u1")).used, 0);
+});
