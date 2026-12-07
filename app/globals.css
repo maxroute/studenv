@@ -7541,3 +7541,28 @@ body.shelf-scroll-locked {
   border-color: var(--amber-dim);
   outline: none;
 }
+
+.player-notes-blank {
+  display: block;
+  width: 100%;
+  min-height: 220px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: transparent;
+  padding: 16px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  vertical-align: top;
+  cursor: text;
+}
+
+.playback-has-notes {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+}

@@ -13,6 +13,7 @@ import { addFileToChosenPage, createPageForFile } from "@/lib/client/add-file-to
 import { useBorrowedNote } from "@/hooks/use-borrowed-note";
 import { useOpenPage } from "@/hooks/use-open-page";
 import { useRanganStore } from "@/hooks/use-rangan-store";
+import { createVideoPage, usePlaylistNotes } from "@/hooks/use-playlist-notes";
 import { itemPdfAssetId } from "@/lib/client/pdf-asset";
 
 type FileUse = { ref: string; title: string; usedIn: Array<{ type: "page" | "board"; id: string }> };
@@ -49,16 +50,22 @@ type Props = {
   videoId: string | null;
   currentTime: number;
   onSeek: (seconds: number) => void;
+  /** In a playlist: the video playing, which has its own page, and the list's ids. */
+  video?: { id: string; title: string } | null;
+  playlistIds?: readonly string[];
 };
 
 /**
  * The video's own page, beside it: write while watching, pin the moment being
  * watched (tap it later to jump back), and ask Rangan about this video.
  */
-export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
+export function PlayerNotes({ fileRef, videoId, currentTime, onSeek, video = null, playlistIds = [] }: Props) {
   const files = useSWR<FileUse[]>("/api/library/files", getData);
   const file = files.data?.find((entry) => entry.ref === fileRef);
-  const noteId = file?.usedIn.find((use) => use.type === "page")?.id ?? null;
+  const filePageId = file?.usedIn.find((use) => use.type === "page")?.id ?? null;
+  // A playlist's page holds one page per video; the notes follow the video playing.
+  const videoPages = usePlaylistNotes(video ? filePageId : null, playlistIds);
+  const noteId = video ? videoPages.data?.[video.id] ?? null : filePageId;
   const notes = useSWR<NoteListEntry[]>(noteId ? "/api/notes" : null, getData);
   const [busy, setBusy] = useState(false);
   // Opened from this very page: it is saved, then steps aside while the player
@@ -114,7 +121,33 @@ export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
     store.openPanel();
   }
 
+  /** The first words or pin on a playlist video make its page. */
+  async function startVideoPage(blocks: unknown[] = []) {
+    if (!video || !filePageId) return;
+    setBusy(true);
+    try {
+      await createVideoPage(filePageId, video, blocks);
+      await videoPages.mutate();
+      await notes.mutate();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The page could not be made.");
+    }
+    setBusy(false);
+  }
+
+  const momentBlock = (at: number) => ({
+    type: "paragraph",
+    content: [
+      { type: "text", text: `▶ ${clock(at)}`, marks: [{ type: "link", attrs: { href: `https://youtu.be/${videoId}?t=${at}` } }] },
+      { type: "text", text: " " },
+    ],
+  });
+
   function pinMoment() {
+    if (video && filePageId && !noteId) {
+      void startVideoPage([momentBlock(Math.floor(currentTime))]);
+      return;
+    }
     const page = useOpenPage.getState().page;
     if (!page || page.noteId !== noteId || !videoId || !page.editor.isEditable) {
       toast.error("The page is still opening.");
@@ -123,13 +156,7 @@ export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
     const at = Math.floor(currentTime);
     page.editor
       .chain()
-      .insertContentAt(page.editor.state.doc.content.size, {
-        type: "paragraph",
-        content: [
-          { type: "text", text: `▶ ${clock(at)}`, marks: [{ type: "link", attrs: { href: `https://youtu.be/${videoId}?t=${at}` } }] },
-          { type: "text", text: " " },
-        ],
-      })
+      .insertContentAt(page.editor.state.doc.content.size, momentBlock(at))
       .run();
     toast.success(`${clock(at)} pinned to your notes.`);
   }
@@ -150,14 +177,16 @@ export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
     <section className="player-notes" aria-label="Notes for this video">
       <div className="player-notes-bar">
         <strong>Notes</strong>
-        {noteId && videoId ? (
+        {(noteId || (video && filePageId)) && videoId ? (
           <button type="button" onClick={pinMoment}>
             <Pin size={14} aria-hidden="true" /> Pin {clock(currentTime)}
           </button>
         ) : null}
-        <button type="button" disabled={busy} onClick={() => void askRangan(file.title)}>
-          <RanganLogo size={14} /> Ask Rangan
-        </button>
+        {video ? null : (
+          <button type="button" disabled={busy} onClick={() => void askRangan(file.title)}>
+            <RanganLogo size={14} /> Ask Rangan
+          </button>
+        )}
       </div>
       {noteId && ready ? (
         <div
@@ -171,6 +200,14 @@ export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
         >
           <NoteView key={noteId} noteId={noteId} notes={notes.data ?? []} onSaved={() => void notes.mutate()} embedded />
         </div>
+      ) : video && filePageId && !noteId ? (
+        videoPages.data ? (
+          <button type="button" className="player-notes-blank" disabled={busy} onClick={() => void startVideoPage()}>
+            Write notes for “{video.title}”…
+          </button>
+        ) : (
+          <p className="player-notes-behind">Opening your notes…</p>
+        )
       ) : noteId ? (
         <p className="player-notes-behind">Opening your notes…</p>
       ) : (

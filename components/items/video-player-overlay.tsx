@@ -1,7 +1,9 @@
 "use client";
 
 import clsx from "clsx";
+import useSWR from "swr";
 import { PlayerNotes } from "@/components/items/player-notes";
+import { usePlaylistNotes } from "@/hooks/use-playlist-notes";
 import { CheckCircle2, ExternalLink, Gauge, SkipBack, SkipForward, RotateCcw, Captions, RotateCw, Maximize2, Pause, Play, Volume2, VolumeX, X, Maximize, Minimize, PictureInPicture2, Info } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import toast from "react-hot-toast";
@@ -29,6 +31,7 @@ type YouTubePlayer = {
   nextVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
   getCurrentTime?: () => number;
+  getVideoData?: () => { title?: string; video_id?: string };
   getDuration?: () => number;
   getPlaylist?: () => string[];
   getPlaylistIndex?: () => number;
@@ -474,6 +477,21 @@ export function VideoPlayerOverlay() {
       };
     });
   }, [currentTime, duration, playlistReport?.currentIndex, savedPlaylistProgress]);
+
+  const playlistIds = useMemo(() => playlistVideoRows.map((row) => row.videoId), [playlistVideoRows]);
+  const currentRow = playlistVideoRows.find((row) => row.isCurrent);
+  const [videoNames, setVideoNames] = useState<Record<string, string>>({});
+  // YouTube tells the playing video's name only once it is loaded.
+  useEffect(() => {
+    const data = playerRef.current?.getVideoData?.();
+    const id = data?.video_id;
+    const title = data?.title;
+    if (id && title) setVideoNames((names) => (names[id] === title ? names : { ...names, [id]: title }));
+  }, [currentRow?.videoId, currentTime]);
+  const playingVideo = currentRow ? { id: currentRow.videoId, title: videoNames[currentRow.videoId] ?? currentRow.label } : null;
+  const listFiles = useSWR<Array<{ ref: string; usedIn: Array<{ type: string; id: string }> }>>(playlistIds.length && activeItemId ? "/api/library/files" : null, async (url: string) => (await (await fetch(url)).json()).data);
+  const listPageId = listFiles.data?.find((entry) => entry.ref === (activeItemId && isUploadPlaybackId(activeItemId) ? activeItemId : `item:${activeItemId}`))?.usedIn.find((use) => use.type === "page")?.id ?? null;
+  const videoPages = usePlaylistNotes(listPageId, playlistIds);
 
   useEffect(() => {
     itemRef.current = item;
@@ -1802,7 +1820,10 @@ export function VideoPlayerOverlay() {
 
                     <div className="playback-playlist-item-copy">
                       <div className="playback-playlist-item-head">
-                        <strong>{video.label}</strong>
+                        <strong>
+                          {videoNames[video.videoId] ?? video.label}
+                          {videoPages.data?.[video.videoId] ? <i className="playback-has-notes" title="Has notes" /> : null}
+                        </strong>
                         <span>
                           {video.isCompleted
                             ? "Completed"
@@ -1845,7 +1866,9 @@ export function VideoPlayerOverlay() {
           {isExpanded && (!hasPlaylist || sideTab === "notes") ? (
             <PlayerNotes
               fileRef={isUploadPlaybackId(activeItemId) ? activeItemId : `item:${activeItemId}`}
-              videoId={playbackSource?.videoId ?? null}
+              videoId={playingVideo?.id ?? playbackSource?.videoId ?? null}
+              video={hasPlaylist ? playingVideo : null}
+              playlistIds={playlistIds}
               currentTime={currentTime}
               onSeek={handleSeek}
             />
