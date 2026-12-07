@@ -148,8 +148,6 @@ export function PlayerNotes({ fileRef, videoId, currentTime, onSeek }: Props) {
   if (!file) return null;
   return (
     <section className="player-notes" aria-label="Notes for this video">
-      {/* The page's own copy of this video would only repeat the player. */}
-      {videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId) ? <style>{`.player-notes-body [data-embed]:has(iframe[src*="/embed/${videoId}"]) { display: none; }`}</style> : null}
       <div className="player-notes-bar">
         <strong>Notes</strong>
         {noteId && videoId ? (

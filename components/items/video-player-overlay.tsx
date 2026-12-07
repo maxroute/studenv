@@ -530,7 +530,7 @@ export function VideoPlayerOverlay() {
 
       if (event.key === "Escape") {
         // Escape while writing in the notes stays with the notes.
-        if (event.target instanceof HTMLElement && event.target.isContentEditable) return;
+        if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches("textarea"))) return;
         if (isPlaybackRateOpen) {
           setIsPlaybackRateOpen(false);
           return;
@@ -1123,6 +1123,19 @@ export function VideoPlayerOverlay() {
     else playerRef.current?.unloadModule?.("captions");
   }
 
+  function renameVideo(field: HTMLTextAreaElement) {
+    const current = itemRef.current;
+    const title = field.value.replace(/\s+/g, " ").trim();
+    if (!current || !title || title === current.title) {
+      field.value = current?.title ?? field.value;
+      return;
+    }
+    void updateItem(current.id, { title, type: current.type, ...(current.url ? { url: current.url } : {}) }).catch(() => {
+      field.value = current.title;
+      toast.error("The title could not be saved.");
+    });
+  }
+
   function handleSeek(nextSeconds: number) {
     if (!playerRef.current || !isPlayerReady || useIframeFallback) {
       return;
@@ -1640,7 +1653,30 @@ export function VideoPlayerOverlay() {
           <div className="playback-side-top">
             <div className="playback-copy">
               <div className="playback-kicker">Playback workspace</div>
-              <h2 className="playback-title">{item.title}</h2>
+              {isUploadPlaybackId(activeItemId) ? (
+                <h2 className="playback-title">{item.title}</h2>
+              ) : (
+                // A saved video's name is edited in place; Enter or clicking away keeps it.
+                <textarea
+                  key={`${item.id}:${item.title}`}
+                  aria-label="Video title"
+                  className="playback-title playback-title-input"
+                  defaultValue={item.title}
+                  maxLength={300}
+                  rows={1}
+                  onBlur={(event) => renameVideo(event.currentTarget)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.currentTarget.blur();
+                    } else if (event.key === "Escape") {
+                      event.stopPropagation();
+                      event.currentTarget.value = item.title;
+                      event.currentTarget.blur();
+                    }
+                  }}
+                />
+              )}
             </div>
 
             <div className="playback-window-actions">

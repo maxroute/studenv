@@ -7518,3 +7518,26 @@ body.shelf-scroll-locked {
 .playback-side-section[hidden] {
   display: none;
 }
+
+.playback-title-input {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  resize: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  padding: 0 4px;
+  margin-left: -5px;
+  color: var(--text);
+  overflow: hidden;
+}
+
+.playback-title-input:hover {
+  border-color: var(--border2);
+}
+
+.playback-title-input:focus {
+  border-color: var(--amber-dim);
+  outline: none;
+}

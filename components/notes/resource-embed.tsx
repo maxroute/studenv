@@ -143,6 +143,15 @@ function PageVideo({ videoRef, title, src, youtube, onOpenFile }: { videoRef: st
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
+  // In the player's own notes, the video being watched is only named: showing it
+  // again would repeat the player.
+  const holder = useRef<HTMLDivElement>(null);
+  const [inPlayer, setInPlayer] = useState(false);
+  useEffect(() => setInPlayer(Boolean(holder.current?.closest(".player-notes-body"))), []);
+  const watching = usePlaybackStore((state) => state.activeItemId);
+  const parsedRef = parseRef(videoRef);
+  const isWatched = parsedRef?.type === "item" ? watching === parsedRef.id : parsedRef?.type === "asset" ? watching === uploadPlaybackId(parsedRef.id) : false;
+
   const tell = (message: Record<string, unknown>) => {
     if (youtube) frame.current?.contentWindow?.postMessage(JSON.stringify(message), new URL(youtube).origin);
   };
@@ -165,8 +174,16 @@ function PageVideo({ videoRef, title, src, youtube, onOpenFile }: { videoRef: st
     else store.openUpload({ id: parsed.id, title, url: src });
   };
 
+  if (inPlayer && isWatched) {
+    return (
+      <div className="note-resource-card muted">
+        <PlayCircle size={14} aria-hidden="true" /> {title}
+      </div>
+    );
+  }
+
   return (
-    <div className="note-resource-media">
+    <div className="note-resource-media" ref={holder}>
       {/* The button sits on the video, just above YouTube's own "Watch on YouTube". */}
       <div className="note-resource-frame">
       {youtube ? (
