@@ -2303,3 +2303,8 @@ body.file-note-open .playback-card.expanded .playback-stage-frame {
 body.file-note-open .playback-video-minimize {
   display: inline-flex;
 }
+
+/* The page picker opens over a file viewer or the video player. */
+body:has([data-file-viewer]) .notes-dialog-backdrop {
+  z-index: 13700;
+}
