@@ -19,6 +19,7 @@ import { focusTotals, oldestOverdueLabel, weekSoFar } from "@/lib/client/home-su
 import { openItemPage } from "@/lib/client/open-item-page";
 import { groupOpenTasks } from "@/lib/client/planner-tasks";
 import { dayKey, focusLabel } from "@/lib/client/study-calendar";
+import { CoverArt } from "./cover-art";
 import styles from "./home.module.css";
 
 type HomeTask = {
@@ -332,7 +333,10 @@ export function HomeScreen() {
               return (
                 <li key={entry.key}>
                   <button type="button" className={styles.cover} data-kind={entry.kind} onClick={entry.open} title={now ? `${entry.kind} · ${ago(entry.updatedAt, now)}` : entry.kind}>
-                    <i aria-hidden="true"><Icon size={34} /></i>
+                    <i aria-hidden="true">
+                      <CoverArt kind={entry.kind} seedKey={entry.key} />
+                      <b><Icon size={15} /></b>
+                    </i>
                     <span>{entry.title}</span>
                   </button>
                 </li>
