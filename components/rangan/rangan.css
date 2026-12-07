@@ -1714,3 +1714,31 @@ body:has(.note-keyboard-bar) .rangan-fab {
   color: var(--muted2);
   font-size: 13px;
 }
+
+/* The file a viewer has open: questions are answered from it. */
+.rangan-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--amber);
+  font-size: 12px;
+}
+
+.rangan-file span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rangan-file button {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--border2);
+  border-radius: 999px;
+  background: transparent;
+  padding: 3px;
+  color: var(--muted);
+  cursor: pointer;
+}
