@@ -11,6 +11,7 @@ import {
   SkipBack,
   SkipForward,
   RotateCcw,
+  Captions,
   RotateCw,
   Maximize2,
   Minimize2,
@@ -57,6 +58,8 @@ type YouTubePlayer = {
   setPlaybackRate?: (suggestedRate: number) => void;
   setVolume?: (volume: number) => void;
   unMute?: () => void;
+  loadModule?: (name: string) => void;
+  unloadModule?: (name: string) => void;
 };
 
 type YouTubePlayerEvent = {
@@ -372,6 +375,9 @@ export function VideoPlayerOverlay() {
   const [hasCompleted, setHasCompleted] = useState(false);
   const [useIframeFallback, setUseIframeFallback] = useState(false);
   const skipRef = useRef<(delta: number) => void>(() => {});
+  const toggleRef = useRef<() => void>(() => {});
+  const [captionsOn, setCaptionsOn] = useState(false);
+  const captionsRef = useRef(false);
   const [isPlayerReady, setIsPlayerReady] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -533,6 +539,15 @@ export function VideoPlayerOverlay() {
         if (typing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         event.preventDefault();
         skipRef.current(event.key === "ArrowLeft" ? -SKIP_SECONDS : SKIP_SECONDS);
+        return;
+      }
+
+      // Space plays and pauses, wherever the focus is except a field.
+      if (event.key === " ") {
+        const target = event.target;
+        if (target instanceof HTMLElement && (target.isContentEditable || target.matches("input:not([type=range]), textarea, select"))) return;
+        event.preventDefault();
+        if (!event.repeat) toggleRef.current();
         return;
       }
 
@@ -726,6 +741,8 @@ export function VideoPlayerOverlay() {
               event.target.playVideo();
             },
             onStateChange: (event) => {
+              // Subtitles follow our button, not the viewer's YouTube setting.
+              if (!captionsRef.current) event.target.unloadModule?.("captions");
               const nextTime = event.target.getCurrentTime?.() ?? 0;
               const nextDuration = event.target.getDuration?.() ?? 0;
               const nextPlaylistProgress = getPlaylistProgressInput(event.target, {
@@ -1110,6 +1127,18 @@ export function VideoPlayerOverlay() {
   skipRef.current = (delta) => {
     handleSeek((playerRef.current?.getCurrentTime?.() ?? currentTime) + delta);
   };
+
+  toggleRef.current = () => {
+    if (canUseAppControls) handleTogglePlayback();
+  };
+
+  function toggleCaptions() {
+    const next = !captionsRef.current;
+    captionsRef.current = next;
+    setCaptionsOn(next);
+    if (next) playerRef.current?.loadModule?.("captions");
+    else playerRef.current?.unloadModule?.("captions");
+  }
 
   function handleSeek(nextSeconds: number) {
     if (!playerRef.current || !isPlayerReady || useIframeFallback) {
@@ -1507,6 +1536,19 @@ export function VideoPlayerOverlay() {
                   </div>
 
                   <div className="playback-video-controls-right">
+                    {canUseAppControls ? (
+                      <button
+                        aria-label={captionsOn ? "Turn subtitles off" : "Turn subtitles on"}
+                        aria-pressed={captionsOn}
+                        className={clsx("playback-video-control", captionsOn && "open")}
+                        onClick={toggleCaptions}
+                        title="Subtitles"
+                        type="button"
+                      >
+                        <Captions size={18} />
+                      </button>
+                    ) : null}
+
                     {canUseAppControls ? (
                       <div className="playback-video-menu" ref={playbackRateMenuRef}>
                         <button

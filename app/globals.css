@@ -1088,7 +1088,8 @@ textarea {
   right: 0;
   bottom: calc(100% + 12px);
   left: auto;
-  min-width: 86px;
+  /* Two short rows, so the menu stays inside the video. */
+  grid-template-columns: repeat(4, 48px);
   padding: 8px;
   border-radius: 14px;
 }
