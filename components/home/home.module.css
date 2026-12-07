@@ -1,60 +1,65 @@
-/* One calm column, like the Planner: the next thing, where you left off, and what needs attention. */
-.home { display: flex; width: 100%; max-width: 660px; flex-direction: column; gap: 32px; margin: 0 auto; padding: 56px 24px 48px; color: var(--text); }
+/* Home: the clock, one big button to focus, the week, today, and where you left off. */
+.home { display: flex; width: 100%; max-width: 920px; flex-direction: column; gap: 26px; margin: 0 auto; padding: 40px 24px 48px; color: var(--text); }
+.home h2 { margin: 0 0 12px; font-size: 17px; font-weight: 700; }
 
-.home header h1 { margin: 0; font-family: var(--font-fraunces), serif; font-size: 30px; font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; }
-.home header p { margin: 5px 0 0; color: var(--muted); font-size: 13px; }
-.home h2 { margin: 0 0 8px; color: var(--muted); font-family: var(--font-dm-sans), sans-serif; font-size: 12px; font-weight: 600; }
+.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.top h1 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.top h1 svg { flex-shrink: 0; color: var(--amber); }
+.top p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.clock { display: flex; align-items: baseline; gap: 8px; margin: 0; font-variant-numeric: tabular-nums; }
+.clock span { font-size: 40px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
+.top .clock small { color: var(--amber); font-size: 15px; font-weight: 700; }
 
-/* The only card on the page. */
-.card { display: flex; min-height: 76px; align-items: center; gap: 10px; border: 1px solid #34342b; border-radius: 14px; background: #161612; padding: 14px; }
-.cardText { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
-.cardText strong { font-size: 15.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.cardText small { color: var(--muted); font-size: 12px; }
+.hero { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+.lock { position: relative; display: flex; min-height: 190px; flex-direction: column; align-items: flex-start; justify-content: space-between; overflow: hidden; border: 0; border-radius: 26px; background: var(--amber); padding: 24px; color: #14100a; font: inherit; text-align: left; text-decoration: none; box-shadow: 0 20px 60px rgba(245, 166, 35, 0.22); cursor: pointer; transition: transform 0.18s ease; }
+.lock:hover { transform: translateY(-3px); }
+.lock small { max-width: 100%; overflow: hidden; font-size: 13.5px; font-weight: 700; opacity: 0.75; text-overflow: ellipsis; white-space: nowrap; }
+.lock strong { font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; }
+.lock i { display: grid; width: 50px; height: 50px; place-items: center; border-radius: 50%; background: #14100a; color: var(--amber); }
+
+.week { display: flex; flex-direction: column; gap: 14px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 22px; background: rgba(255, 255, 255, 0.04); padding: 22px; color: var(--text); text-decoration: none; }
+.weekHead { display: flex; align-items: center; justify-content: space-between; }
+.weekHead b { display: inline-flex; align-items: center; gap: 8px; font-size: 28px; }
+.weekHead svg { color: #fb923c; }
+.weekHead small { color: var(--muted); font-size: 13px; }
+.bars { display: grid; flex: 1; min-height: 100px; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.bars > span { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; }
+.bars i { display: block; width: 100%; max-width: 26px; border-radius: 8px; background: rgba(255, 255, 255, 0.12); }
+.bars small { color: var(--muted); font-size: 11px; }
+.bars .todayBar i { background: var(--amber); }
+
+.scroller { display: flex; gap: 14px; margin: 0; overflow-x: auto; padding: 3px 0 8px; list-style: none; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.scroller > li { flex: 0 0 auto; scroll-snap-align: start; }
+.task { display: flex; width: 210px; min-height: 140px; flex-direction: column; align-items: flex-start; gap: 8px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 20px; background: rgba(255, 255, 255, 0.04); padding: 14px; }
+.task strong { font-size: 14.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.task small { color: var(--muted); font-size: 11.5px; }
+.task button { display: inline-flex; min-height: 34px; align-items: center; gap: 6px; margin-top: auto; border: 1px solid var(--border2); border-radius: 999px; background: transparent; padding: 0 12px; color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; }
+.task button:hover { border-color: var(--amber-dim); color: var(--amber); }
+
+.card { display: flex; min-height: 76px; align-items: center; gap: 10px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 18px; background: rgba(255, 255, 255, 0.04); padding: 14px 16px; }
 .quiet { flex: 1; margin: 0; color: var(--muted); font-size: 13.5px; }
-.start { display: inline-flex; min-height: 38px; flex-shrink: 0; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 9px; background: var(--amber); padding: 0 16px; color: #11110f; font: inherit; font-size: 13px; font-weight: 700; text-decoration: none; cursor: pointer; }
-.start:hover { filter: brightness(0.95); }
-.plain { display: inline-flex; min-height: 36px; flex-shrink: 0; align-items: center; border: 1px solid var(--border2); border-radius: 9px; background: transparent; padding: 0 14px; color: var(--text); font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; }
+.plain { display: inline-flex; min-height: 36px; flex-shrink: 0; align-items: center; border: 1px solid var(--border2); border-radius: 999px; background: transparent; padding: 0 14px; color: var(--text); font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; }
 .plain:hover { border-color: var(--amber-dim); color: var(--amber); }
-.loading { display: flex; height: 200px; overflow: hidden; border-radius: 14px; }
-.loading > div { min-height: 200px; }
+.loading { display: flex; height: 140px; overflow: hidden; border-radius: 18px; }
+.loading > div { min-height: 140px; }
 
-.rows { margin: 0; padding: 0; list-style: none; }
-.rows li + li { border-top: 1px solid #23231d; }
-.rows button { display: flex; width: 100%; min-height: 48px; align-items: center; gap: 12px; border: 0; background: transparent; padding: 0 4px; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.rows svg { flex-shrink: 0; color: var(--muted2); }
-.rows span { min-width: 0; flex: 1; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.rows small { flex-shrink: 0; color: var(--muted2); font-size: 11.5px; }
-.rows button:hover span { color: var(--amber); }
+.old { display: flex; align-items: center; gap: 12px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 18px; background: rgba(255, 255, 255, 0.04); padding: 14px 16px; color: var(--muted); font-size: 14px; text-decoration: none; }
+.old span { flex: 1; color: var(--text); }
+.old em { display: inline-flex; align-items: center; gap: 6px; color: var(--amber); font-style: normal; font-weight: 700; }
 
-/* The streak line: there when you look for it, never louder than the work below. */
-.statsSlot { min-height: 26px; margin-top: 14px; }
-.stats { display: inline-flex; flex-wrap: wrap; gap: 6px 22px; color: var(--muted); font-size: 14px; text-decoration: none; }
-.stats span { display: inline-flex; align-items: baseline; gap: 6px; }
-.stats svg { width: 17px; height: 17px; align-self: center; color: var(--amber); }
-.stats b { color: var(--text); font-size: 16.5px; font-weight: 700; }
-.stats:hover { color: var(--text); }
-
-/* Overdue work: the one place Home uses red, right under the greeting. */
-.alert { display: flex; min-height: 66px; align-items: center; gap: 12px; border: 1px solid rgba(224, 90, 75, 0.38); border-left: 4px solid var(--red); border-radius: 12px; background: rgba(224, 90, 75, 0.1); padding: 12px 14px; color: var(--text); text-decoration: none; animation: alertIn 0.4s ease 0.1s both; }
-.alert i { width: 9px; height: 9px; flex-shrink: 0; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px rgba(224, 90, 75, 0.18); }
-.alert > span { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
-.alert strong { font-size: 15px; font-weight: 700; }
-.alert small { color: var(--muted); font-size: 12px; }
-.alert em { display: inline-flex; min-height: 36px; flex-shrink: 0; align-items: center; gap: 6px; border-radius: 9px; background: var(--red); padding: 0 14px; color: #14100f; font-size: 13px; font-style: normal; font-weight: 700; }
-.alert:hover { border-color: var(--red); }
-@keyframes alertIn { from { opacity: 0; transform: translateY(-6px); } }
-@media (prefers-reduced-motion: reduce) { .alert { animation: none; } }
-
-@media (pointer: coarse) {
-  .start, .plain { min-height: 44px; }
-}
+.cover { display: flex; width: 180px; flex-direction: column; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 18px; background: rgba(255, 255, 255, 0.04); padding: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: transform 0.18s ease; }
+.cover:hover { transform: translateY(-3px); }
+.cover i { display: grid; width: 100%; height: 92px; place-items: center; color: rgba(17, 17, 17, 0.75); }
+.cover span { width: 100%; overflow: hidden; padding: 11px 13px; font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.cover[data-kind="Page"] i { background: linear-gradient(135deg, #fcd34d, #f59e0b); }
+.cover[data-kind="Board"] i { background: linear-gradient(135deg, #c4b5fd, #8b5cf6); }
+.cover[data-kind="PDF"] i { background: linear-gradient(135deg, #fca5a5, #ef4444); }
+.cover[data-kind="Video"] i { background: linear-gradient(135deg, #93c5fd, #3b82f6); }
+.cover[data-kind="Link"] i { background: linear-gradient(135deg, #6ee7b7, #10b981); }
 
 @media (max-width: 767px) {
-  .home { gap: 26px; padding: 22px 14px 32px; }
-  .home header h1 { font-size: 25px; }
-  /* Tighter, so all three still fit on one line on most phones. */
-  .stats { column-gap: 16px; font-size: 13.5px; }
-  .stats b { font-size: 15.5px; }
-  .rows button { min-height: 54px; }
-  .rows small { display: none; }
+  .home { gap: 22px; padding: 22px 16px 40px; }
+  .top h1 { font-size: 24px; }
+  .clock span { font-size: 32px; }
+  .lock { min-height: 160px; }
 }
