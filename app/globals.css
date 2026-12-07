@@ -7307,8 +7307,9 @@ body.shelf-scroll-locked {
   }
 
   .playback-card.expanded .playback-side-top .playback-window-actions {
+    width: auto;
     flex: none;
-    flex-direction: column;
+    flex-direction: row;
     flex-wrap: nowrap;
   }
 }

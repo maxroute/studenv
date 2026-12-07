@@ -2320,3 +2320,8 @@ body.file-note-open .playback-video-minimize {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* Over the video player, Study sits in the corner, below its buttons. */
+body:has(.playback-card.expanded) .file-actions {
+  bottom: calc(16px + env(safe-area-inset-bottom));
+}
