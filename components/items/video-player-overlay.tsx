@@ -79,6 +79,7 @@ type YouTubeNamespace = {
       events?: {
         onReady?: (event: YouTubePlayerEvent) => void;
         onStateChange?: (event: YouTubePlayerEvent) => void;
+        onApiChange?: (event: YouTubePlayerEvent) => void;
         onError?: () => void;
       };
     },
@@ -740,6 +741,10 @@ export function VideoPlayerOverlay() {
               setIsPlayerReady(true);
               playbackApiRef.current?.setPlaying(true);
               event.target.playVideo();
+            },
+            // Fires when the captions module arrives, which can be after playback starts.
+            onApiChange: (event) => {
+              if (!captionsRef.current) event.target.unloadModule?.("captions");
             },
             onStateChange: (event) => {
               // Subtitles follow our button, not the viewer's YouTube setting.
