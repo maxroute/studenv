@@ -10,6 +10,9 @@ import {
   MonitorUp,
   SkipBack,
   SkipForward,
+  RotateCcw,
+  Captions,
+  RotateCw,
   Maximize2,
   Minimize2,
   Pause,
@@ -32,6 +35,9 @@ import {
 } from "@/lib/utils/youtube";
 import type { ItemRecord } from "@/types";
 
+/** How far ← and → move the video. */
+const SKIP_SECONDS = 5;
+
 type YouTubePlayer = {
   destroy: () => void;
   getAvailablePlaybackRates?: () => number[];
@@ -52,6 +58,8 @@ type YouTubePlayer = {
   setPlaybackRate?: (suggestedRate: number) => void;
   setVolume?: (volume: number) => void;
   unMute?: () => void;
+  loadModule?: (name: string) => void;
+  unloadModule?: (name: string) => void;
 };
 
 type YouTubePlayerEvent = {
@@ -366,6 +374,10 @@ export function VideoPlayerOverlay() {
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [hasCompleted, setHasCompleted] = useState(false);
   const [useIframeFallback, setUseIframeFallback] = useState(false);
+  const skipRef = useRef<(delta: number) => void>(() => {});
+  const toggleRef = useRef<() => void>(() => {});
+  const [captionsOn, setCaptionsOn] = useState(false);
+  const captionsRef = useRef(false);
   const [isPlayerReady, setIsPlayerReady] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -520,6 +532,25 @@ export function VideoPlayerOverlay() {
     document.body.style.overflow = "hidden";
 
     function handleKeyDown(event: KeyboardEvent) {
+      // ← and → skip 5 seconds. Fields and the sliders keep their own arrow keys.
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        const target = event.target;
+        const typing = target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"));
+        if (typing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        skipRef.current(event.key === "ArrowLeft" ? -SKIP_SECONDS : SKIP_SECONDS);
+        return;
+      }
+
+      // Space plays and pauses, wherever the focus is except a field.
+      if (event.key === " ") {
+        const target = event.target;
+        if (target instanceof HTMLElement && (target.isContentEditable || target.matches("input:not([type=range]), textarea, select"))) return;
+        event.preventDefault();
+        if (!event.repeat) toggleRef.current();
+        return;
+      }
+
       if (event.key === "Escape") {
         if (isPlaybackRateOpen) {
           setIsPlaybackRateOpen(false);
@@ -710,6 +741,8 @@ export function VideoPlayerOverlay() {
               event.target.playVideo();
             },
             onStateChange: (event) => {
+              // Subtitles follow our button, not the viewer's YouTube setting.
+              if (!captionsRef.current) event.target.unloadModule?.("captions");
               const nextTime = event.target.getCurrentTime?.() ?? 0;
               const nextDuration = event.target.getDuration?.() ?? 0;
               const nextPlaylistProgress = getPlaylistProgressInput(event.target, {
@@ -1090,6 +1123,23 @@ export function VideoPlayerOverlay() {
     setPlaying(true);
   }
 
+  // The key listener above calls the latest version of this.
+  skipRef.current = (delta) => {
+    handleSeek((playerRef.current?.getCurrentTime?.() ?? currentTime) + delta);
+  };
+
+  toggleRef.current = () => {
+    if (canUseAppControls) handleTogglePlayback();
+  };
+
+  function toggleCaptions() {
+    const next = !captionsRef.current;
+    captionsRef.current = next;
+    setCaptionsOn(next);
+    if (next) playerRef.current?.loadModule?.("captions");
+    else playerRef.current?.unloadModule?.("captions");
+  }
+
   function handleSeek(nextSeconds: number) {
     if (!playerRef.current || !isPlayerReady || useIframeFallback) {
       return;
@@ -1377,10 +1427,7 @@ export function VideoPlayerOverlay() {
                 onTouchStart={() => revealVideoControls(2200)}
               >
                 <div className="playback-video-progress">
-                  <div className="playback-video-progress-meta">
-                    <span>{formatDuration(currentTime)}</span>
-                    <span>{duration > 0 ? formatDuration(duration) : "--:--"}</span>
-                  </div>
+                  <span className="playback-video-time">{formatDuration(currentTime)}</span>
 
                   {canUseAppControls ? (
                     <input
@@ -1399,6 +1446,8 @@ export function VideoPlayerOverlay() {
                       <div className="playback-progress-fill" style={{ width: `${progressPercent}%` }} />
                     </div>
                   )}
+
+                  <span className="playback-video-time">{duration > 0 ? formatDuration(duration) : "--:--"}</span>
                 </div>
 
                 <div className="playback-video-controls">
@@ -1413,6 +1462,25 @@ export function VideoPlayerOverlay() {
                           type="button"
                         >
                           {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+                        </button>
+
+                        <button
+                          aria-label={`Back ${SKIP_SECONDS} seconds`}
+                          className="playback-video-control"
+                          onClick={() => skipRef.current(-SKIP_SECONDS)}
+                          title={`Back ${SKIP_SECONDS} seconds (←)`}
+                          type="button"
+                        >
+                          <RotateCcw size={18} />
+                        </button>
+                        <button
+                          aria-label={`Forward ${SKIP_SECONDS} seconds`}
+                          className="playback-video-control"
+                          onClick={() => skipRef.current(SKIP_SECONDS)}
+                          title={`Forward ${SKIP_SECONDS} seconds (→)`}
+                          type="button"
+                        >
+                          <RotateCw size={18} />
                         </button>
 
                         {hasPlaylist ? (
@@ -1441,10 +1509,6 @@ export function VideoPlayerOverlay() {
                       </>
                     ) : null}
 
-                    <div className="playback-video-time">{progressLabel}</div>
-                  </div>
-
-                  <div className="playback-video-controls-right">
                     {canUseAppControls ? (
                       <div className="playback-video-volume">
                         <button
@@ -1468,6 +1532,21 @@ export function VideoPlayerOverlay() {
                           value={effectiveVolumeLevel}
                         />
                       </div>
+                    ) : null}
+                  </div>
+
+                  <div className="playback-video-controls-right">
+                    {canUseAppControls ? (
+                      <button
+                        aria-label={captionsOn ? "Turn subtitles off" : "Turn subtitles on"}
+                        aria-pressed={captionsOn}
+                        className={clsx("playback-video-control", captionsOn && "open")}
+                        onClick={toggleCaptions}
+                        title="Subtitles"
+                        type="button"
+                      >
+                        <Captions size={18} />
+                      </button>
                     ) : null}
 
                     {canUseAppControls ? (
@@ -1519,7 +1598,7 @@ export function VideoPlayerOverlay() {
 
                     <button
                       aria-label="Keep playing in background"
-                      className="playback-video-control"
+                      className="playback-video-control playback-video-minimize"
                       onClick={minimizePlayer}
                       title="Background playback"
                       type="button"

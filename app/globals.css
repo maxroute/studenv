@@ -658,11 +658,7 @@ textarea {
   pointer-events: auto;
 }
 
-.playback-video-progress {
-  margin-bottom: 12px;
-}
-
-.playback-video-progress-meta,
+.playback-video-progress,
 .playback-video-controls,
 .playback-video-controls-left,
 .playback-video-controls-right,
@@ -671,13 +667,22 @@ textarea {
   align-items: center;
 }
 
-.playback-video-progress-meta {
-  justify-content: space-between;
+.playback-video-progress {
+  gap: 10px;
   margin-bottom: 8px;
-  color: rgba(255, 255, 255, 0.84);
-  font-family: var(--font-dm-mono), monospace;
-  font-size: 11px;
-  letter-spacing: 0.04em;
+}
+
+.playback-video-progress > input,
+.playback-video-progress > .playback-progress-bar-video {
+  min-width: 0;
+  flex: 1;
+}
+
+/* The sliders draw their own track; no field box around them. */
+.playback-stage-overlay input[type="range"] {
+  border: 0;
+  padding: 0;
+  box-shadow: none;
 }
 
 .playback-progress-bar-video {
@@ -687,12 +692,12 @@ textarea {
 
 .playback-video-controls {
   justify-content: space-between;
-  gap: 18px;
+  gap: 12px;
 }
 
 .playback-video-controls-left,
 .playback-video-controls-right {
-  gap: 10px;
+  gap: 8px;
 }
 
 .playback-video-controls-right {
@@ -1083,7 +1088,8 @@ textarea {
   right: 0;
   bottom: calc(100% + 12px);
   left: auto;
-  min-width: 86px;
+  /* Two short rows, so the menu stays inside the video. */
+  grid-template-columns: repeat(4, 48px);
   padding: 8px;
   border-radius: 14px;
 }
@@ -5156,13 +5162,18 @@ textarea {
     max-height: calc(100vh - 32px);
     max-height: calc(100dvh - 32px);
     grid-template-columns: 1fr;
+    /* The video keeps its whole height; only the details below it scroll. */
+    grid-template-rows: auto minmax(0, 1fr);
     gap: 18px;
     padding: 18px;
   }
 
-  .playback-stage-frame {
-    min-height: 48vh;
-    min-height: 48dvh;
+  .playback-card.expanded .playback-stage-frame {
+    flex: none;
+    min-height: 0;
+    aspect-ratio: 16 / 9;
+    max-height: 55vh;
+    max-height: 55dvh;
   }
 
   .playback-card.expanded .playback-stage-column {
@@ -5381,6 +5392,12 @@ textarea {
     transform: none;
   }
 
+  /* A phone's 16:9 frame is too short for the controls drawn over it. */
+  .playback-card.expanded .playback-stage-frame {
+    min-height: min(240px, 55vh);
+    min-height: min(240px, 55dvh);
+  }
+
   .playback-card.minimized {
     right: 8px;
     left: 8px;
@@ -5403,33 +5420,27 @@ textarea {
     padding: 14px;
   }
 
-  .playback-video-controls {
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-
+  /* One row on every screen: smaller buttons, no volume slider (phones have
+     volume keys), and minimise stays with the buttons under the video. */
+  .playback-video-controls,
   .playback-video-controls-left,
   .playback-video-controls-right {
-    width: 100%;
-    justify-content: space-between;
+    gap: 4px;
   }
 
-  .playback-video-controls-left {
-    flex-wrap: wrap;
-    gap: 8px;
+  .playback-video-control,
+  .playback-video-control-primary {
+    width: 34px;
+    height: 34px;
   }
 
-  .playback-video-controls-right {
-    flex-wrap: wrap;
-    gap: 8px;
+  .playback-video-volume-button {
+    flex-basis: 34px;
   }
 
-  .playback-video-time {
-    width: 100%;
-  }
-
-  .playback-volume-range-video {
-    width: 64px;
+  .playback-volume-range-video,
+  .playback-video-minimize {
+    display: none;
   }
 
   .playback-tool-row,
@@ -5455,11 +5466,6 @@ textarea {
 
   .playback-action {
     width: 100%;
-  }
-
-  .playback-stage-frame {
-    min-height: 36vh;
-    min-height: 36dvh;
   }
 
   .playback-finish-card h3 {
