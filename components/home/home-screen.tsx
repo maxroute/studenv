@@ -3,10 +3,10 @@
 import { to12Hour } from "@/lib/utils/clock-time";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import useSWR from "swr";
 import toast from "react-hot-toast";
-import { ArrowRight, BookOpen, Clock, FileText, Flame, LayoutGrid, Link2, Moon, Play, PlaySquare, Sun } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, Clock, FileText, Flame, LayoutGrid, Link2, Moon, Play, PlaySquare, Sun } from "lucide-react";
 import { FocusClock } from "@/components/shell/focus-clock";
 import { PageLoader } from "@/components/ui/page-loader";
 import { TaskCheck } from "@/components/ui/task-check";
@@ -38,6 +38,59 @@ const TODAY_LIMIT = 8;
 const COVERS = { Page: FileText, Board: LayoutGrid, PDF: BookOpen, Video: PlaySquare, Link: Link2 } as const;
 const DAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
 
+/**
+ * A row that scrolls sideways with no scrollbar: swipe it, turn the mouse wheel
+ * over it, or use the arrows. At either end the wheel goes back to the page.
+ */
+function ScrollRow({ children }: { children: ReactNode }) {
+  const row = useRef<HTMLUListElement>(null);
+  const [ends, setEnds] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    const look = () =>
+      setEnds({ left: element.scrollLeft > 4, right: element.scrollLeft + element.clientWidth < element.scrollWidth - 4 });
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const room = event.deltaY > 0 ? element.scrollWidth - element.clientWidth - element.scrollLeft : element.scrollLeft;
+      if (room <= 1) return;
+      event.preventDefault();
+      element.scrollLeft += event.deltaY;
+    };
+    look();
+    element.addEventListener("scroll", look, { passive: true });
+    element.addEventListener("wheel", onWheel, { passive: false });
+    const observer = new ResizeObserver(look);
+    observer.observe(element);
+    return () => {
+      element.removeEventListener("scroll", look);
+      element.removeEventListener("wheel", onWheel);
+      observer.disconnect();
+    };
+  }, [children]);
+
+  const page = (way: 1 | -1) => row.current?.scrollBy({ left: way * row.current.clientWidth * 0.8, behavior: "smooth" });
+
+  return (
+    <div className={styles.rowWrap}>
+      {ends.left ? (
+        <button type="button" className={`${styles.arrow} ${styles.arrowLeft}`} onClick={() => page(-1)} aria-label="Scroll back">
+          <ChevronLeft size={18} aria-hidden="true" />
+        </button>
+      ) : null}
+      <ul className={styles.scroller} ref={row}>
+        {children}
+      </ul>
+      {ends.right ? (
+        <button type="button" className={`${styles.arrow} ${styles.arrowRight}`} onClick={() => page(1)} aria-label="Scroll further">
+          <ChevronRight size={18} aria-hidden="true" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /** The time now, to the second, on a 12-hour clock. It ticks on its own so the rest of Home doesn't redraw. */
 function LiveClock() {
   const [time, setTime] = useState<Date | null>(null);
@@ -50,7 +103,15 @@ function LiveClock() {
   const [digits, half] = text.split(/\s/);
   return (
     <p className={styles.clock} aria-label="Time now">
-      <span>{digits || "--:--:--"}</span>
+      {/* Every digit has the same slot, so the clock never shifts as it ticks. */}
+      <span aria-hidden="true">
+        {Array.from(digits || "--:--:--", (character, index) => (
+          <i key={index} className={character === ":" ? styles.colon : styles.digit}>
+            {character}
+          </i>
+        ))}
+      </span>
+      <span className="sr-only">{text}</span>
       <small>{half ?? ""}</small>
     </p>
   );
@@ -230,7 +291,7 @@ export function HomeScreen() {
             <PageLoader label="Opening your day" />
           </div>
         ) : today.length ? (
-          <ul className={styles.scroller}>
+          <ScrollRow>
             {today.map((task) => (
               <li key={task.id} className={styles.task}>
                 <TaskCheck checked={false} label={`Mark done: ${task.title}`} onToggle={() => void complete(task)} />
@@ -241,7 +302,7 @@ export function HomeScreen() {
                 </button>
               </li>
             ))}
-          </ul>
+          </ScrollRow>
         ) : (
           <div className={styles.card}>
             <p className={styles.quiet}>Nothing is due today.</p>
@@ -265,7 +326,7 @@ export function HomeScreen() {
       {continueEntries.length ? (
         <section aria-labelledby="homeContinue">
           <h2 id="homeContinue">Jump back in</h2>
-          <ul className={styles.scroller}>
+          <ScrollRow>
             {continueEntries.map((entry) => {
               const Icon = COVERS[entry.kind];
               return (
@@ -277,7 +338,7 @@ export function HomeScreen() {
                 </li>
               );
             })}
-          </ul>
+          </ScrollRow>
         </section>
       ) : null}
     </div>
