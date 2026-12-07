@@ -5156,13 +5156,18 @@ textarea {
     max-height: calc(100vh - 32px);
     max-height: calc(100dvh - 32px);
     grid-template-columns: 1fr;
+    /* The video keeps its whole height; only the details below it scroll. */
+    grid-template-rows: auto minmax(0, 1fr);
     gap: 18px;
     padding: 18px;
   }
 
-  .playback-stage-frame {
-    min-height: 48vh;
-    min-height: 48dvh;
+  .playback-card.expanded .playback-stage-frame {
+    flex: none;
+    min-height: 0;
+    aspect-ratio: 16 / 9;
+    max-height: 55vh;
+    max-height: 55dvh;
   }
 
   .playback-card.expanded .playback-stage-column {
@@ -5381,6 +5386,12 @@ textarea {
     transform: none;
   }
 
+  /* A phone's 16:9 frame is too short for the controls drawn over it. */
+  .playback-card.expanded .playback-stage-frame {
+    min-height: min(240px, 55vh);
+    min-height: min(240px, 55dvh);
+  }
+
   .playback-card.minimized {
     right: 8px;
     left: 8px;
@@ -5455,11 +5466,6 @@ textarea {
 
   .playback-action {
     width: 100%;
-  }
-
-  .playback-stage-frame {
-    min-height: 36vh;
-    min-height: 36dvh;
   }
 
   .playback-finish-card h3 {

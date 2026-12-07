@@ -32,6 +32,9 @@ import {
 } from "@/lib/utils/youtube";
 import type { ItemRecord } from "@/types";
 
+/** How far ← and → move the video. */
+const SKIP_SECONDS = 5;
+
 type YouTubePlayer = {
   destroy: () => void;
   getAvailablePlaybackRates?: () => number[];
@@ -366,6 +369,7 @@ export function VideoPlayerOverlay() {
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [hasCompleted, setHasCompleted] = useState(false);
   const [useIframeFallback, setUseIframeFallback] = useState(false);
+  const skipRef = useRef<(delta: number) => void>(() => {});
   const [isPlayerReady, setIsPlayerReady] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -520,6 +524,16 @@ export function VideoPlayerOverlay() {
     document.body.style.overflow = "hidden";
 
     function handleKeyDown(event: KeyboardEvent) {
+      // ← and → skip 5 seconds. Fields and the sliders keep their own arrow keys.
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        const target = event.target;
+        const typing = target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"));
+        if (typing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        skipRef.current(event.key === "ArrowLeft" ? -SKIP_SECONDS : SKIP_SECONDS);
+        return;
+      }
+
       if (event.key === "Escape") {
         if (isPlaybackRateOpen) {
           setIsPlaybackRateOpen(false);
@@ -1089,6 +1103,11 @@ export function VideoPlayerOverlay() {
     playerRef.current.playVideoAt(index);
     setPlaying(true);
   }
+
+  // The key listener above calls the latest version of this.
+  skipRef.current = (delta) => {
+    handleSeek((playerRef.current?.getCurrentTime?.() ?? currentTime) + delta);
+  };
 
   function handleSeek(nextSeconds: number) {
     if (!playerRef.current || !isPlayerReady || useIframeFallback) {
