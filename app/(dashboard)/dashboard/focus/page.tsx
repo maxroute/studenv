@@ -2,27 +2,7 @@
 
 import { usePlannerTasks } from "@/hooks/use-planner-tasks";
 import { ChangeEvent, useEffect, useRef, useState, useMemo } from "react";
-import {
-  CheckCircle2,
-  Clock3,
-  Expand,
-  Flame,
-  Pause,
-  Play,
-  RotateCcw,
-  SkipForward,
-  Sparkles,
-  Waves,
-  Maximize2,
-  Minimize2,
-  Volume2,
-  Activity,
-  Compass,
-  SlidersHorizontal,
-  X,
-  Pencil,
-  Check,
-} from "lucide-react";
+import { CheckCircle2, Clock3, Expand, Flame, Pause, Play, RotateCcw, SkipForward, Waves, Maximize2, Minimize2, Volume2, Activity, Compass, SlidersHorizontal, X, Pencil, Check, Bell } from "lucide-react";
 import { toast } from "react-hot-toast";
 import useSWR, { mutate } from "swr";
 import { ClockDigits } from "@/components/ui/clock-digits";
@@ -1131,7 +1111,7 @@ export default function FocusPage() {
                           {item.label === "Fullscreen reminder" ? (
                             <Expand className="h-3.5 w-3.5 text-[#c97d0c]/80" />
                           ) : (
-                            <Sparkles className="h-3.5 w-3.5 text-[#1a9e75]/80" />
+                            <Bell className="h-3.5 w-3.5 text-[#1a9e75]/80" />
                           )}
                           {item.label}
                         </span>

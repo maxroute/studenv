@@ -1,29 +1,10 @@
 "use client";
 
 import clsx from "clsx";
-import { FileNote } from "@/components/notes/file-note";
-import {
-  AudioLines,
-  CheckCircle2,
-  Clock3,
-  ExternalLink,
-  Gauge,
-  SkipBack,
-  SkipForward,
-  RotateCcw,
-  Captions,
-  RotateCw,
-  Maximize2,
-  Pause,
-  Play,
-  Sparkles,
-  Volume2,
-  VolumeX,
-  X,
-  Maximize,
-  Minimize,
-  PictureInPicture2,
-} from "lucide-react";
+import useSWR from "swr";
+import { PlayerNotes } from "@/components/items/player-notes";
+import { usePlaylistNotes } from "@/hooks/use-playlist-notes";
+import { CheckCircle2, ExternalLink, Gauge, SkipBack, SkipForward, RotateCcw, Captions, RotateCw, Maximize2, Pause, Play, Volume2, VolumeX, X, Maximize, Minimize, PictureInPicture2, Info } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import toast from "react-hot-toast";
 import { useItems } from "@/hooks/useItems";
@@ -50,6 +31,7 @@ type YouTubePlayer = {
   nextVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
   getCurrentTime?: () => number;
+  getVideoData?: () => { title?: string; video_id?: string };
   getDuration?: () => number;
   getPlaylist?: () => string[];
   getPlaylistIndex?: () => number;
@@ -375,6 +357,7 @@ export function VideoPlayerOverlay() {
   const { items, isLoading, mutate, updateItem } = useItems({});
 
   const [playerError, setPlayerError] = useState<string | null>(null);
+  const [sideTab, setSideTab] = useState<"playlist" | "notes">("playlist");
   const [hasCompleted, setHasCompleted] = useState(false);
   const [useIframeFallback, setUseIframeFallback] = useState(false);
   const skipRef = useRef<(delta: number) => void>(() => {});
@@ -412,6 +395,14 @@ export function VideoPlayerOverlay() {
     savedProgress?.duration && savedProgress.duration - (savedProgress.seconds ?? 0) < 3
       ? 0
       : savedProgress?.seconds ?? 0;
+  // Said once, when the video opens where it was left.
+  const resumedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeItemId || resumedRef.current === activeItemId) return;
+    resumedRef.current = activeItemId;
+    if (savedResumeTime > 3) toast(`Resumed from ${formatDuration(savedResumeTime)}`, { id: "playback-resumed" });
+  }, [activeItemId, savedResumeTime]);
+
   const progressPercent = duration > 0 ? Math.min((currentTime / duration) * 100, 100) : 0;
   const sourceLabel = getSourceLabel(item);
   const statusLabel = item ? getStatusLabel(item.status) : "Unread";
@@ -421,20 +412,6 @@ export function VideoPlayerOverlay() {
     duration > 0
       ? `${formatDuration(currentTime)} / ${formatDuration(duration)}`
       : formatDuration(currentTime);
-  const resumeLabel = playlistReport?.totalVideos
-    ? playlistReport.status
-    : hasPlaylist
-      ? "Playlist ready"
-      : hasSavedProgress
-        ? `Resume from ${formatDuration(savedResumeTime)}`
-        : "Fresh start";
-  const playerStateLabel = hasCompleted
-    ? "Completed"
-    : isPlaying
-      ? "Playing"
-      : hasSavedProgress
-        ? "Paused"
-        : "Ready";
   const canUseAppControls = !useIframeFallback && isPlayerReady;
   const playbackRateOptions = useMemo(
     () =>
@@ -501,6 +478,21 @@ export function VideoPlayerOverlay() {
     });
   }, [currentTime, duration, playlistReport?.currentIndex, savedPlaylistProgress]);
 
+  const playlistIds = useMemo(() => playlistVideoRows.map((row) => row.videoId), [playlistVideoRows]);
+  const currentRow = playlistVideoRows.find((row) => row.isCurrent);
+  const [videoNames, setVideoNames] = useState<Record<string, string>>({});
+  // YouTube tells the playing video's name only once it is loaded.
+  useEffect(() => {
+    const data = playerRef.current?.getVideoData?.();
+    const id = data?.video_id;
+    const title = data?.title;
+    if (id && title) setVideoNames((names) => (names[id] === title ? names : { ...names, [id]: title }));
+  }, [currentRow?.videoId, currentTime]);
+  const playingVideo = currentRow ? { id: currentRow.videoId, title: videoNames[currentRow.videoId] ?? currentRow.label } : null;
+  const listFiles = useSWR<Array<{ ref: string; usedIn: Array<{ type: string; id: string }> }>>(playlistIds.length && activeItemId ? "/api/library/files" : null, async (url: string) => (await (await fetch(url)).json()).data);
+  const listPageId = listFiles.data?.find((entry) => entry.ref === (activeItemId && isUploadPlaybackId(activeItemId) ? activeItemId : `item:${activeItemId}`))?.usedIn.find((use) => use.type === "page")?.id ?? null;
+  const videoPages = usePlaylistNotes(listPageId, playlistIds);
+
   useEffect(() => {
     itemRef.current = item;
   }, [item]);
@@ -555,6 +547,8 @@ export function VideoPlayerOverlay() {
       }
 
       if (event.key === "Escape") {
+        // Escape while writing in the notes stays with the notes.
+        if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches("textarea"))) return;
         if (isPlaybackRateOpen) {
           setIsPlaybackRateOpen(false);
           return;
@@ -1147,6 +1141,19 @@ export function VideoPlayerOverlay() {
     else playerRef.current?.unloadModule?.("captions");
   }
 
+  function renameVideo(field: HTMLTextAreaElement) {
+    const current = itemRef.current;
+    const title = field.value.replace(/\s+/g, " ").trim();
+    if (!current || !title || title === current.title) {
+      field.value = current?.title ?? field.value;
+      return;
+    }
+    void updateItem(current.id, { title, type: current.type, ...(current.url ? { url: current.url } : {}) }).catch(() => {
+      field.value = current.title;
+      toast.error("The title could not be saved.");
+    });
+  }
+
   function handleSeek(nextSeconds: number) {
     if (!playerRef.current || !isPlayerReady || useIframeFallback) {
       return;
@@ -1363,21 +1370,10 @@ export function VideoPlayerOverlay() {
         type="button"
       />
 
-      {isExpanded ? <FileNote fileRef={isUploadPlaybackId(activeItemId) ? activeItemId : `item:${activeItemId}`} /> : null}
 
       <section className={clsx("playback-card", isExpanded ? "expanded" : "minimized")}>
         <div className="playback-stage-column">
-          <div className="playback-stage-meta">
-            <div className="playback-pill accent">
-              <AudioLines size={14} />
-              Focus Playback
-            </div>
-            <div className="playback-pill">
-              <Clock3 size={14} />
-              {resumeLabel}
-            </div>
-            <div className="playback-pill">{playerStateLabel}</div>
-          </div>
+          <div className="playback-stage-meta" />
 
           <div
             className="playback-stage-frame"
@@ -1675,7 +1671,30 @@ export function VideoPlayerOverlay() {
           <div className="playback-side-top">
             <div className="playback-copy">
               <div className="playback-kicker">Playback workspace</div>
-              <h2 className="playback-title">{item.title}</h2>
+              {isUploadPlaybackId(activeItemId) ? (
+                <h2 className="playback-title">{item.title}</h2>
+              ) : (
+                // A saved video's name is edited in place; Enter or clicking away keeps it.
+                <textarea
+                  key={`${item.id}:${item.title}`}
+                  aria-label="Video title"
+                  className="playback-title playback-title-input"
+                  defaultValue={item.title}
+                  maxLength={300}
+                  rows={1}
+                  onBlur={(event) => renameVideo(event.currentTarget)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.currentTarget.blur();
+                    } else if (event.key === "Escape") {
+                      event.stopPropagation();
+                      event.currentTarget.value = item.title;
+                      event.currentTarget.blur();
+                    }
+                  }}
+                />
+              )}
             </div>
 
             <div className="playback-window-actions">
@@ -1725,6 +1744,18 @@ export function VideoPlayerOverlay() {
             ) : null}
           </div>
 
+          {hasPlaylist ? (
+            <div className="playback-side-tabs" role="tablist">
+              {(["playlist", "notes"] as const).map((tab) => (
+                <button key={tab} type="button" role="tab" aria-selected={sideTab === tab} onClick={() => setSideTab(tab)}>
+                  {tab === "playlist" ? "Playlist" : "Notes"}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {/* A playlist has its list and its notes on separate tabs, so neither buries the other. */}
+          <div className="playback-side-section" hidden={!hasPlaylist || sideTab !== "playlist"}>
           {playlistReport ? (
             <div className="playback-playlist-card">
               <div className="playback-panel-head">
@@ -1789,7 +1820,10 @@ export function VideoPlayerOverlay() {
 
                     <div className="playback-playlist-item-copy">
                       <div className="playback-playlist-item-head">
-                        <strong>{video.label}</strong>
+                        <strong>
+                          {videoNames[video.videoId] ?? video.label}
+                          {videoPages.data?.[video.videoId] ? <i className="playback-has-notes" title="Has notes" /> : null}
+                        </strong>
                         <span>
                           {video.isCompleted
                             ? "Completed"
@@ -1818,15 +1852,27 @@ export function VideoPlayerOverlay() {
             </div>
           ) : null}
 
-          <div className="playback-insight-card">
-            <div className="playback-panel-head">
-              <span>{item.notes?.trim() ? "Your notes" : "Context"}</span>
-            </div>
-            <p>
-              {insightCopy ||
-                "Add notes on the dashboard and they will show up here so the player becomes part of your study flow, not a detached modal."}
-            </p>
           </div>
+
+          {insightCopy ? (
+            <div className="playback-insight-card">
+              <div className="playback-panel-head">
+                <span>{item.notes?.trim() ? "Your notes" : "Context"}</span>
+              </div>
+              <p>{insightCopy}</p>
+            </div>
+          ) : null}
+
+          {isExpanded && (!hasPlaylist || sideTab === "notes") ? (
+            <PlayerNotes
+              fileRef={isUploadPlaybackId(activeItemId) ? activeItemId : `item:${activeItemId}`}
+              videoId={playingVideo?.id ?? playbackSource?.videoId ?? null}
+              video={hasPlaylist ? playingVideo : null}
+              playlistIds={playlistIds}
+              currentTime={currentTime}
+              onSeek={handleSeek}
+            />
+          ) : null}
 
           {item.tags.length ? (
             <div className="playback-tag-list">
@@ -1838,16 +1884,12 @@ export function VideoPlayerOverlay() {
             </div>
           ) : null}
 
-          <div className="playback-system-note">
-            <Sparkles size={16} />
-            <span>
-              {useIframeFallback
-                ? "Fallback mode keeps the video available, but precise progress syncing depends on the YouTube API."
-                : hasPlaylist
-                  ? "This item is a playlist, so the app keeps a running completion report while Previous and Next stay available."
-                  : "Finish the video and it will automatically be marked as done. Minimize the player anytime to keep it running in the background."}
-            </span>
-          </div>
+          {useIframeFallback ? (
+            <div className="playback-system-note">
+              <Info size={16} />
+              <span>Fallback mode keeps the video available, but precise progress syncing depends on the YouTube API.</span>
+            </div>
+          ) : null}
 
           {playerError ? <div className="playback-error">{playerError}</div> : null}
         </aside>

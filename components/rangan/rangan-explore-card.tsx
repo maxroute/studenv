@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Compass, FilePlus2, Globe, Loader2, MessageCircleQuestion, Sparkles } from "lucide-react";
+import { Check, Compass, FilePlus2, Globe, Loader2, MessageCircleQuestion } from "lucide-react";
+import { RanganLogo } from "@/components/rangan/rangan-launcher";
 import { toast } from "react-hot-toast";
 import { useNotePanelStore } from "@/hooks/use-note-panel-store";
 import type { RanganTurn } from "@/hooks/use-rangan-store";
@@ -104,7 +105,7 @@ export function RanganExploreCard({ turn, onOpen, onAsk, onBoard, onNavigate }: 
                 )}
                 <span className="rangan-explore-actions">
                   <button type="button" className="rangan-chip" onClick={() => onAsk(`Explain ${gap.concept}`)}>
-                    <Sparkles size={13} aria-hidden /> Explain
+                    <RanganLogo size={13} /> Explain
                   </button>
                   {!gap.covered && wiki[gap.concept] === undefined ? (
                     <button type="button" className="rangan-chip" onClick={() => void lookUp(gap.concept)}>

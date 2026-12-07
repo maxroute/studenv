@@ -4,7 +4,7 @@ import { useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
-import { Sparkles } from "lucide-react";
+import { RanganLogo } from "@/components/rangan/rangan-launcher";
 import { useNotePanelStore } from "@/hooks/use-note-panel-store";
 import { useRanganStore } from "@/hooks/use-rangan-store";
 import type { OpenTarget } from "@/lib/rangan/citations";
@@ -92,7 +92,7 @@ export function RelatedInLibrary({ noteId, title, embedded = false }: { noteId: 
                 <span className="related-snippet">{entry.snippet}</span>
               </button>
               <button type="button" className="related-ask" onClick={() => askHow(entry)} title="Uses one Rangan question">
-                <Sparkles size={13} aria-hidden /> How do these connect?
+                <RanganLogo size={13} /> How do these connect?
               </button>
             </li>
           );

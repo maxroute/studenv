@@ -252,7 +252,7 @@ export function PdfPageBlockView({ node, updateAttributes, editor, selected }: N
         </svg>
       </div>
 
-      {readerOpen && assetId ? <NotePdfViewer assetId={assetId} title={title} initialPage={page} onClose={() => setReaderOpen(false)} /> : null}
+      {readerOpen && assetId ? <NotePdfViewer study assetId={assetId} title={title} initialPage={page} onClose={() => setReaderOpen(false)} /> : null}
     </NodeViewWrapper>
   );
 }

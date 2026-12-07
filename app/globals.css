@@ -7307,8 +7307,262 @@ body.shelf-scroll-locked {
   }
 
   .playback-card.expanded .playback-side-top .playback-window-actions {
+    width: auto;
     flex: none;
-    flex-direction: column;
+    flex-direction: row;
     flex-wrap: nowrap;
   }
+}
+
+/* The player's window buttons sit in its top-right corner, like any window's. */
+.playback-card.expanded .playback-side-panel {
+  position: static; /* so the buttons are placed against the card, not clipped by this scroller */
+}
+
+.playback-card.expanded .playback-side-top .playback-window-actions {
+  position: absolute;
+  z-index: 3;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  width: auto;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+/* The pills beside them wrap before they reach the buttons. */
+.playback-card.expanded .playback-stage-meta {
+  min-height: 42px;
+  align-items: center;
+  padding-right: 150px;
+}
+
+@media (min-width: 1024px) {
+  .playback-card.expanded .playback-stage-meta {
+    padding-right: 0;
+  }
+
+  /* Side by side, the details start below the buttons. */
+  .playback-card.expanded .playback-side-panel {
+    padding-top: 48px;
+  }
+}
+
+/* The video's page, beside it. */
+.player-notes {
+  display: flex;
+  flex: 1 0 auto;
+  min-height: 320px;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.player-notes-bar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background: #0d0d0d;
+  padding: 6px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.player-notes-bar strong {
+  flex: 1;
+}
+
+.player-notes-bar button,
+.player-notes-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--border2);
+  border-radius: 999px;
+  background: transparent;
+  padding: 7px 12px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.player-notes-start {
+  align-self: flex-start;
+  border: 0;
+  background: var(--amber);
+  color: #1a1306;
+  font-weight: 600;
+}
+
+.player-notes-body {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+@media (min-width: 1024px) {
+  .playback-card.expanded {
+    grid-template-columns: minmax(0, 1.3fr) minmax(360px, 460px);
+  }
+}
+
+.player-notes-behind {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.player-notes:has(.player-notes-behind) {
+  min-height: 0;
+  flex: none;
+}
+
+.player-notes-choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.player-notes-choose p {
+  width: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.player-notes-choose button:not(.player-notes-start) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border2);
+  border-radius: 999px;
+  background: transparent;
+  padding: 7px 12px;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.player-notes:has(.player-notes-choose) {
+  min-height: 0;
+  flex: none;
+}
+
+/* In the player the video's title is already above: the notes start with writing room. */
+.player-notes-body .note-breadcrumbs,
+.player-notes-body .note-topline .notes-icon-btn,
+.player-notes-body .note-title-input,
+.player-notes-body .note-chips {
+  display: none;
+}
+
+.player-notes-body {
+  display: flex;
+  flex-direction: column;
+  cursor: text;
+}
+
+.player-notes-body .note-view {
+  padding: 0;
+}
+
+.player-notes-body .ProseMirror {
+  min-height: 220px;
+  padding-bottom: 40px;
+}
+
+.player-notes-body .ProseMirror > p.is-empty:last-child::before {
+  float: left;
+  height: 0;
+  color: var(--muted);
+  content: "Write your notes here…";
+  pointer-events: none;
+}
+
+.playback-side-tabs {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.playback-side-tabs button {
+  border: 1px solid var(--border2);
+  border-radius: 999px;
+  background: transparent;
+  padding: 6px 14px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.playback-side-tabs button[aria-selected="true"] {
+  border-color: var(--amber-dim);
+  background: var(--amber-glow);
+  color: var(--amber);
+}
+
+.playback-side-section {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.playback-side-section[hidden] {
+  display: none;
+}
+
+.playback-title-input {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  resize: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  padding: 0 4px;
+  margin-left: -5px;
+  color: var(--text);
+  overflow: hidden;
+}
+
+.playback-title-input:hover {
+  border-color: var(--border2);
+}
+
+.playback-title-input:focus {
+  border-color: var(--amber-dim);
+  outline: none;
+}
+
+.player-notes-blank {
+  display: block;
+  width: 100%;
+  min-height: 220px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: transparent;
+  padding: 16px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  vertical-align: top;
+  cursor: text;
+}
+
+.playback-has-notes {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--amber);
 }

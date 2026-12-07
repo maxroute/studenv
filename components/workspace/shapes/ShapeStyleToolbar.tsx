@@ -1,10 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import {
-  Minus, MoreHorizontal, Lock, Unlock, Sparkles, Square, Spline,
-  Check, SlidersHorizontal,
-} from "lucide-react";
+import { Minus, MoreHorizontal, Lock, Unlock, Square, Spline, Check, SlidersHorizontal, Contrast } from "lucide-react";
 import { useWorkspaceStore } from "@/hooks/use-workspace-store";
 import { useSelectionStore } from "@/lib/workspace/selection-engine";
 import { useConnectorUiStore } from "@/lib/workspace/connector-ui-store";
@@ -194,7 +191,7 @@ export function ShapeStyleToolbar() {
                 </>
               )}
               <button type="button" onClick={() => updateProp("shadow", !props.shadow)} className="flex items-center justify-between rounded-lg px-1 py-1 text-xs text-white/75 hover:bg-white/5">
-                <span className="flex items-center gap-2"><Sparkles size={14} /> Shadow</span>
+                <span className="flex items-center gap-2"><Contrast size={14} /> Shadow</span>
                 <span className={`flex h-5 w-5 items-center justify-center rounded-md ${props.shadow ? "bg-[#f5a623] text-slate-950" : "border border-white/20"}`}>{props.shadow && <Check size={13} />}</span>
               </button>
               <button type="button" onClick={() => updateProp("locked", !isLocked)} className="flex items-center gap-2 rounded-lg px-1 py-1 text-xs text-white/75 hover:bg-white/5">

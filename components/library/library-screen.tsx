@@ -25,6 +25,7 @@ import { useSearch } from "@/hooks/useSearch";
 import { filterEntries, libraryEntries, subPageEntries, treeRows, type FileKind, type LibraryEntry, type LibraryKind, type LibraryTab } from "@/lib/client/library-entries";
 import { trashLabel, trashSelection } from "@/lib/client/library-trash";
 import { openItemPage } from "@/lib/client/open-item-page";
+import { pinPdfPage } from "@/lib/client/pin-pdf-page";
 import type { MovablePage } from "@/lib/client/page-move";
 import { buildItemUpdatePayload } from "@/lib/utils/item-patch";
 import { formatBytes } from "@/lib/utils/format-bytes";
@@ -200,6 +201,18 @@ export function LibraryScreen() {
     // YouTube plays in the app's own video player, like saved videos.
     if (getYouTubePlaybackSource(contentUrl)) usePlaybackStore.getState().openUpload({ id: assetId, title, url: contentUrl });
     else setViewing({ assetId, url: contentUrl, name: title, mimeType: typeof json?.mimeType === "string" && json.mimeType ? json.mimeType : viewerType });
+  }
+
+  /** Pin page, offered when the open PDF is on a page: the pinned page goes to the end of it. */
+  function pinInto(reading: { assetId: string; title: string; itemId?: string }) {
+    const ref = reading.itemId ? `item:${reading.itemId}` : `asset:${reading.assetId}`;
+    const page = files.data?.find((file) => file.ref === ref)?.usedIn.find((use) => use.type === "page");
+    if (!page) return undefined;
+    return (number: number) =>
+      void pinPdfPage(page.id, { assetId: reading.assetId, page: number, title: reading.title }).then(
+        () => toast.success(`Page ${number} pinned to the page.`),
+        (error: unknown) => toast.error(error instanceof Error ? error.message : "The page could not be pinned."),
+      );
   }
 
   async function openFromFiles(item: ItemRecord) {
@@ -616,7 +629,7 @@ export function LibraryScreen() {
       {viewing ? <FileViewer file={viewing} onClose={() => setViewing(null)} /> : null}
       {viewing?.assetId ? <FileNote fileRef={`asset:${viewing.assetId}`} /> : null}
       {readingPdf ? <FileNote fileRef={readingPdf.itemId ? `item:${readingPdf.itemId}` : `asset:${readingPdf.assetId}`} /> : null}
-      {readingPdf ? <PdfViewer assetId={readingPdf.assetId} title={readingPdf.title} onClose={() => setReadingPdf(null)} /> : null}
+      {readingPdf ? <PdfViewer assetId={readingPdf.assetId} title={readingPdf.title} onClose={() => setReadingPdf(null)} onPin={pinInto(readingPdf)} /> : null}
     </div>
   );
 }

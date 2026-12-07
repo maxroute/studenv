@@ -1,15 +1,20 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { ExternalLink, FileText, Globe, LayoutDashboard, Loader2, Music, PlayCircle, StickyNote } from "lucide-react";
+import type { ViewableFile } from "@/components/study/group-file-viewer";
+import { uploadPlaybackId, usePlaybackStore } from "@/hooks/usePlaybackStore";
 import { parseRef } from "@/lib/refs/ref-grammar";
 import { buildYouTubeEmbedUrl, getYouTubePlaybackSource } from "@/lib/utils/youtube";
 import { isDirectMediaLikeUrl } from "@/lib/utils/asset-links";
 import { NotePdfViewer } from "./note-pdf-viewer";
 import { renderPdfPage } from "./pdf-render";
+
+const FileViewer = dynamic(() => import("@/components/study/group-file-viewer").then((mod) => mod.GroupFileViewer), { ssr: false });
 
 type Resolved =
   | { kind: "loading" }
@@ -71,7 +76,7 @@ function useResolved(ref: string | null): Resolved {
     if (data.type === "pdf") return { kind: "pdf", title, assetId: itemAsset.data?.assetId ?? null, itemId: data.id, host: url ? hostOf(url) : undefined };
     if (data.type === "video") {
       const source = getYouTubePlaybackSource(url);
-      const youtube = source ? buildYouTubeEmbedUrl(source, { host: "youtube-nocookie", nativeControls: true }) : null;
+      const youtube = source ? buildYouTubeEmbedUrl(source, { host: "youtube-nocookie", nativeControls: true, enableJsApi: true }) : null;
       if (youtube || isDirectMediaLikeUrl(url)) return { kind: "video", title, src: url, youtube, host: hostOf(url) };
     }
     if (url && IMAGE_URL.test(url)) return { kind: "image", title, src: url };
@@ -88,7 +93,7 @@ function useResolved(ref: string | null): Resolved {
     if (data.kind === "audio") return { kind: "audio", title, src: data.contentUrl };
     if (data.kind === "video") {
       const source = getYouTubePlaybackSource(data.contentUrl);
-      const youtube = source ? buildYouTubeEmbedUrl(source, { host: "youtube-nocookie", nativeControls: true }) : null;
+      const youtube = source ? buildYouTubeEmbedUrl(source, { host: "youtube-nocookie", nativeControls: true, enableJsApi: true }) : null;
       return { kind: "video", title, src: data.contentUrl, youtube, host: data.sourceHost ?? undefined };
     }
     const url = data.sourceUrl ?? data.contentUrl;
@@ -114,10 +119,101 @@ function useResolved(ref: string | null): Resolved {
   return { kind: "missing", message: `“${ref}” cannot be shown here yet.` };
 }
 
+/**
+ * A video inside a page, with a button above it that carries on in Studenv:
+ * the small one pauses, and the player starts from the same moment.
+ */
+function PageVideo({ videoRef, title, src, youtube, onOpenFile }: { videoRef: string; title: string; src: string; youtube: string | null; onOpenFile: (url: string) => void }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const seconds = useRef(0);
+
+  // YouTube's embed reports its position by message once asked to.
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!frame.current || event.source !== frame.current.contentWindow || typeof event.data !== "string") return;
+      try {
+        const time = JSON.parse(event.data)?.info?.currentTime;
+        if (typeof time === "number" && Number.isFinite(time)) seconds.current = time;
+      } catch {
+        // Not one of the player's reports.
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  // In the player's own notes, the video being watched is only named: showing it
+  // again would repeat the player.
+  const holder = useRef<HTMLDivElement>(null);
+  const [inPlayer, setInPlayer] = useState(false);
+  useEffect(() => setInPlayer(Boolean(holder.current?.closest(".player-notes-body"))), []);
+  const watching = usePlaybackStore((state) => state.activeItemId);
+  const parsedRef = parseRef(videoRef);
+  const isWatched = parsedRef?.type === "item" ? watching === parsedRef.id : parsedRef?.type === "asset" ? watching === uploadPlaybackId(parsedRef.id) : false;
+
+  const tell = (message: Record<string, unknown>) => {
+    if (youtube) frame.current?.contentWindow?.postMessage(JSON.stringify(message), new URL(youtube).origin);
+  };
+
+  const carryOn = () => {
+    const parsed = parseRef(videoRef);
+    if (!youtube) {
+      const at = Math.floor(video.current?.currentTime ?? 0);
+      video.current?.pause();
+      onOpenFile(at > 0 ? `${src}#t=${at}` : src);
+      return;
+    }
+    tell({ event: "command", func: "pauseVideo", args: [] });
+    if (!parsed || (parsed.type !== "item" && parsed.type !== "asset")) return;
+    const playbackId = parsed.type === "item" ? parsed.id : uploadPlaybackId(parsed.id);
+    const store = usePlaybackStore.getState();
+    // Only a video actually watched here moves the saved place.
+    if (seconds.current > 3) store.setProgress(playbackId, { seconds: Math.floor(seconds.current) });
+    if (parsed.type === "item") store.openPlayer(parsed.id);
+    else store.openUpload({ id: parsed.id, title, url: src });
+  };
+
+  if (inPlayer && isWatched) {
+    return (
+      <div className="note-resource-card muted">
+        <PlayCircle size={14} aria-hidden="true" /> {title}
+      </div>
+    );
+  }
+
+  return (
+    <div className="note-resource-media" ref={holder}>
+      {/* The button sits on the video, just above YouTube's own "Watch on YouTube". */}
+      <div className="note-resource-frame">
+      {youtube ? (
+        <iframe
+          ref={frame}
+          src={youtube}
+          title={title}
+          loading="lazy"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+          allowFullScreen
+          onLoad={() => tell({ event: "listening", id: videoRef })}
+        />
+      ) : (
+        <video ref={video} src={src} controls preload="metadata" playsInline />
+      )}
+        <button type="button" className="note-resource-play" onClick={carryOn}>
+          <PlayCircle size={16} aria-hidden="true" />
+          {youtube ? "Play in Studenv" : "Open in Studenv"}
+        </button>
+      </div>
+      <div className="note-resource-caption"><PlayCircle size={14} /> {title}</div>
+    </div>
+  );
+}
+
 /** The view of an `embed` block: whatever the reference points at, shown as what it is. */
 export function ResourceEmbedView({ node, editor, getPos, selected }: NodeViewProps) {
   const ref = typeof node.attrs.ref === "string" ? node.attrs.ref : null;
   const resolved = useResolved(ref);
+  const [viewing, setViewing] = useState<ViewableFile | null>(null);
 
   return (
     <NodeViewWrapper className={`note-resource${selected ? " selected" : ""}`} data-embed="" data-note-interactive="">
@@ -149,20 +245,13 @@ export function ResourceEmbedView({ node, editor, getPos, selected }: NodeViewPr
           <figcaption>{resolved.title}</figcaption>
         </figure>
       ) : resolved.kind === "video" ? (
-        <div className="note-resource-media">
-          {resolved.youtube ? (
-            <iframe
-              src={resolved.youtube}
-              title={resolved.title}
-              loading="lazy"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-              allowFullScreen
-            />
-          ) : (
-            <video src={resolved.src} controls preload="metadata" playsInline />
-          )}
-          <div className="note-resource-caption"><PlayCircle size={14} /> {resolved.title}</div>
-        </div>
+        <PageVideo
+          videoRef={ref ?? ""}
+          title={resolved.title}
+          src={resolved.src}
+          youtube={resolved.youtube}
+          onOpenFile={(url) => setViewing({ url, name: resolved.title, mimeType: "video/mp4" })}
+        />
       ) : resolved.kind === "audio" ? (
         <div className="note-resource-card">
           <Music size={18} />
@@ -190,6 +279,7 @@ export function ResourceEmbedView({ node, editor, getPos, selected }: NodeViewPr
           </span>
         </Link>
       )}
+      {viewing ? <FileViewer file={viewing} onClose={() => setViewing(null)} /> : null}
     </NodeViewWrapper>
   );
 }
@@ -230,7 +320,7 @@ function PdfCard({ title, assetId, host, onPin, canPin }: { title: string; asset
           <span className="note-resource-action">{assetId ? (canPin ? "Open · pin pages here" : "Open") : "Preparing…"}</span>
         </span>
       </button>
-      {open && assetId ? <NotePdfViewer assetId={assetId} title={title} onPin={canPin ? onPin : undefined} onClose={() => setOpen(false)} /> : null}
+      {open && assetId ? <NotePdfViewer study assetId={assetId} title={title} onPin={canPin ? onPin : undefined} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }

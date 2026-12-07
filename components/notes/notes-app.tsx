@@ -17,6 +17,7 @@ import { parseNoteDoc } from "@/lib/notes/note-format";
 import { noteAncestors, noteSubtreeIds } from "@/lib/notes/note-tree";
 import { AppearsIn } from "@/components/refs/appears-in";
 import { RelatedInLibrary } from "@/components/rangan/related-in-library";
+import { useBorrowedNote } from "@/hooks/use-borrowed-note";
 import { useOpenPage } from "@/hooks/use-open-page";
 import { createMentionSuggestion } from "./mention-suggestion";
 import { createSlashSuggestion, slashCommands } from "./slash-commands";
@@ -124,7 +125,14 @@ function MoveDialog({ note, notes, onClose, onMoved }: { note: NoteListEntry; no
 export type { NoteListEntry };
 
 /** One note: title, editor, conflicts, history. Used on /notes/[id] and in the workspace side panel (`embedded`). */
-export function NoteView({ noteId, notes, onSaved, embedded = false }: { noteId: string; notes: NoteListEntry[]; onSaved: () => void; embedded?: boolean }) {
+export function NoteView(props: { noteId: string; notes: NoteListEntry[]; onSaved: () => void; embedded?: boolean }) {
+  const borrowed = useBorrowedNote((state) => state.noteId === props.noteId);
+  // The video player is editing this page: the screen behind waits.
+  if (borrowed && !props.embedded) return <p className="notes-muted">This page is open in the video player.</p>;
+  return <NoteEditorView {...props} />;
+}
+
+function NoteEditorView({ noteId, notes, onSaved, embedded = false }: { noteId: string; notes: NoteListEntry[]; onSaved: () => void; embedded?: boolean }) {
   const router = useRouter();
   const editorState = useNoteEditor(noteId);
   const { note, fresh, refreshError, loadError, status, conflict, change, saveNow, loadLatest, keepMine, saveAsNew, markReadOnly, reload, setBaseline } = editorState;
