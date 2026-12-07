@@ -2304,20 +2304,19 @@ body.file-note-open .playback-video-minimize {
   display: inline-flex;
 }
 
+/* Above the video, solid, so it is seen before YouTube's own controls. */
 .note-resource-play {
-  margin-left: auto;
-  border: 1px solid var(--border2);
-  border-radius: 999px;
-  background: transparent;
-  padding: 5px 12px;
-  color: var(--amber);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.note-resource-caption:has(.note-resource-play) {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
+  margin-bottom: 8px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--amber);
+  padding: 9px 16px;
+  color: #1a1306;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
 }
