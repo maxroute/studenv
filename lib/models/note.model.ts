@@ -56,6 +56,13 @@ export const importNotePagesSchema = z
   })
   .strict();
 
+/** Several pages at once, for the trash and its undo. */
+export const noteIdsSchema = z
+  .object({
+    ids: z.array(id).min(1).max(500),
+  })
+  .strict();
+
 export type CreateNoteInput = z.infer<typeof createNoteSchema>;
 export type ImportNotePagesInput = z.infer<typeof importNotePagesSchema>;
 export type SaveNoteInput = z.infer<typeof saveNoteSchema>;

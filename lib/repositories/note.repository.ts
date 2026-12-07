@@ -125,6 +125,28 @@ export async function subtreeIds(ownerId: string, id: string, db: Db): Promise<s
   return rows.map((row) => row.id);
 }
 
+/** These notes and every note under them, in one query. */
+export async function subtreeIdsOfMany(ownerId: string, ids: readonly string[], db: Db): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const rows = await db.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    WITH RECURSIVE tree AS (
+      SELECT "id" FROM "Note" WHERE "id" = ANY(${[...ids]}::text[]) AND "ownerId" = ${ownerId}
+      UNION
+      SELECT n."id" FROM "Note" n JOIN tree t ON n."parentId" = t."id" WHERE n."ownerId" = ${ownerId}
+    )
+    SELECT "id" FROM tree
+  `);
+  return rows.map((row) => row.id);
+}
+
+/** These notes of the owner, trashed ones included, with what the trash needs. */
+export function findManyForTrash(ownerId: string, ids: readonly string[], db: Db) {
+  return db.note.findMany({
+    where: { ownerId, id: { in: [...ids] } },
+    select: { id: true, parentId: true, itemId: true, title: true, deletedAt: true },
+  });
+}
+
 export function setDeletedAt(ownerId: string, ids: string[], deletedAt: Date | null, db: Db) {
   return db.note.updateMany({ where: { ownerId, id: { in: ids } }, data: { deletedAt } });
 }

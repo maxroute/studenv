@@ -98,6 +98,29 @@
 .cardSubPages { display: inline-flex; min-height: 34px; align-items: center; align-self: flex-start; gap: 4px; margin: 0 8px 8px; border: 0; border-radius: 7px; background: transparent; padding: 0 6px; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; }
 .cardSubPages:hover { color: var(--amber); }
 
+/* Selecting pages to delete together. */
+.select { display: inline-flex; height: 38px; flex-shrink: 0; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 8px; background: transparent; padding: 0 12px; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+.select:hover { border-color: var(--border2); color: var(--text); }
+.select.on { border-color: var(--amber-dim); background: var(--amber-glow); color: var(--amber); font-weight: 600; }
+.check, .checkGap { width: 36px; height: 40px; flex-shrink: 0; margin-left: 6px; }
+.check { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; padding: 0; cursor: pointer; }
+.check > span { display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; border: 1.5px solid var(--border2); border-radius: 5px; color: #111; }
+.check[aria-checked="true"] > span { border-color: var(--amber); background: var(--amber); }
+.check:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
+.list li.picked, .list li.picked:hover { background: var(--amber-glow); }
+.grid li.picked { border-color: var(--amber-dim); background: var(--amber-glow); }
+.grid .check { position: absolute; top: 4px; left: 2px; z-index: 1; margin: 0; }
+.grid .checkGap { display: none; }
+.grid li:has(.check) .open { padding-top: 44px; }
+.open[aria-disabled="true"] { cursor: default; opacity: 0.55; }
+.selectBar { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid var(--border2); border-radius: 12px; background: var(--surface2); padding: 8px 10px; }
+.selectBar > span { flex: 1; min-width: 120px; color: var(--text); font-size: 13px; font-weight: 600; }
+.selectBar button { display: inline-flex; min-height: 36px; align-items: center; gap: 6px; border: 1px solid var(--border2); border-radius: 8px; background: transparent; padding: 0 12px; color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; }
+.selectBar button:hover:not(:disabled) { border-color: var(--amber-dim); color: var(--amber); }
+.selectBar button:disabled { cursor: default; opacity: 0.45; }
+.selectBar .selectDelete { border-color: transparent; background: var(--red); color: #fff; font-weight: 600; }
+.selectBar .selectDelete:hover:not(:disabled) { border-color: transparent; color: #fff; filter: brightness(1.1); }
+
 @media (max-width: 767px) {
   .library { gap: 10px; padding: 14px 14px 0; }
   .header { flex-direction: column; align-items: stretch; gap: 10px; }
@@ -118,4 +141,11 @@
   .more { height: 44px; }
   .menu button { min-height: 44px; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .select { width: 42px; height: 42px; justify-content: center; padding: 0; }
+  /* Only the icon on a phone, so the search keeps its room; the word stays for screen readers. */
+  .selectText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .check, .checkGap { width: 40px; height: 44px; margin-left: 2px; }
+  .selectBar { padding: 8px; }
+  .selectBar > span { flex-basis: 100%; }
+  .selectBar button { min-height: 42px; flex: 1; justify-content: center; }
 }

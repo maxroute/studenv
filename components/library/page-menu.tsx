@@ -12,7 +12,8 @@ import { createEmptyPage } from "@/lib/client/create-page";
 import { moveChoices, type MovablePage } from "@/lib/client/page-move";
 import styles from "./library-screen.module.css";
 
-async function send(url: string, method: string, body?: unknown) {
+/** A notes API call; throws the server's message when it fails. */
+export async function send(url: string, method: string, body?: unknown) {
   const response = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
@@ -32,10 +33,12 @@ type PageMenuProps = {
   onChanged: () => void;
   /** A sub-page was added: open its parent in the tree. */
   onAdded: (parentId: string) => void;
+  /** Move this page to the trash: the Library takes it off the list at once and offers Undo. */
+  onDelete: () => void;
 };
 
 /** What the old Pages screen's menu did: add a page inside, move, or delete. */
-export function PageMenu({ noteId, title, pages, resource, onChanged, onAdded }: PageMenuProps) {
+export function PageMenu({ noteId, title, pages, resource, onChanged, onAdded, onDelete }: PageMenuProps) {
   const router = useRouter();
   const { open, setOpen, ref } = usePopup();
   const menu = useRef<HTMLDivElement>(null);
@@ -79,26 +82,6 @@ export function PageMenu({ noteId, title, pages, resource, onChanged, onAdded }:
     toast.success(target ? "Page moved." : "Page moved to the top level.");
   }
 
-  async function remove() {
-    await send(`/api/notes/${noteId}`, "DELETE");
-    onChanged();
-    const inside = pages.some((page) => page.parentId === noteId);
-    toast((message) => (
-      <span className={styles.toast}>
-        Moved “{title}”{inside ? " and the pages inside it" : ""} to the trash.
-        <button
-          type="button"
-          onClick={() => {
-            toast.dismiss(message.id);
-            void send(`/api/notes/${noteId}/restore`, "POST").then(onChanged, () => toast.error("The page could not be restored."));
-          }}
-        >
-          Undo
-        </button>
-      </span>
-    ));
-  }
-
   return (
     <div className={styles.menuWrap} ref={ref}>
       <button type="button" className={styles.more} aria-label={`Actions for ${title}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -114,7 +97,15 @@ export function PageMenu({ noteId, title, pages, resource, onChanged, onAdded }:
               <button type="button" role="menuitem" onClick={run(move)}>
                 <CornerDownRight size={14} aria-hidden="true" /> Move to…
               </button>
-              <button type="button" role="menuitem" className={styles.danger} onClick={run(remove)}>
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.danger}
+                onClick={() => {
+                  setOpen(false);
+                  onDelete();
+                }}
+              >
                 <Trash2 size={14} aria-hidden="true" /> Delete
               </button>
             </>
