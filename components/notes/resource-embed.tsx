@@ -1,16 +1,20 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { ExternalLink, FileText, Globe, LayoutDashboard, Loader2, Music, PlayCircle, StickyNote } from "lucide-react";
+import type { ViewableFile } from "@/components/study/group-file-viewer";
 import { usePlaybackStore } from "@/hooks/usePlaybackStore";
 import { parseRef } from "@/lib/refs/ref-grammar";
 import { buildYouTubeEmbedUrl, getYouTubePlaybackSource } from "@/lib/utils/youtube";
 import { isDirectMediaLikeUrl } from "@/lib/utils/asset-links";
 import { NotePdfViewer } from "./note-pdf-viewer";
 import { renderPdfPage } from "./pdf-render";
+
+const FileViewer = dynamic(() => import("@/components/study/group-file-viewer").then((mod) => mod.GroupFileViewer), { ssr: false });
 
 type Resolved =
   | { kind: "loading" }
@@ -125,6 +129,7 @@ function playInApp(ref: string, title: string, url: string) {
 export function ResourceEmbedView({ node, editor, getPos, selected }: NodeViewProps) {
   const ref = typeof node.attrs.ref === "string" ? node.attrs.ref : null;
   const resolved = useResolved(ref);
+  const [viewing, setViewing] = useState<ViewableFile | null>(null);
 
   return (
     <NodeViewWrapper className={`note-resource${selected ? " selected" : ""}`} data-embed="" data-note-interactive="">
@@ -170,10 +175,15 @@ export function ResourceEmbedView({ node, editor, getPos, selected }: NodeViewPr
           )}
           <div className="note-resource-caption">
             <PlayCircle size={14} /> {resolved.title}
-            {resolved.youtube && ref ? (
-              // Studenv's own player: remembers the place, keeps playing in the background.
-              <button type="button" className="note-resource-play" onClick={() => playInApp(ref, resolved.title, resolved.src)}>
-                Play in Studenv
+            {ref ? (
+              // YouTube goes to Studenv's own player (remembers the place, plays in the
+              // background); an uploaded video opens in Studenv's file viewer.
+              <button
+                type="button"
+                className="note-resource-play"
+                onClick={() => (resolved.youtube ? playInApp(ref, resolved.title, resolved.src) : setViewing({ url: resolved.src, name: resolved.title, mimeType: "video/mp4" }))}
+              >
+                {resolved.youtube ? "Play in Studenv" : "Open in Studenv"}
               </button>
             ) : null}
           </div>
@@ -205,6 +215,7 @@ export function ResourceEmbedView({ node, editor, getPos, selected }: NodeViewPr
           </span>
         </Link>
       )}
+      {viewing ? <FileViewer file={viewing} onClose={() => setViewing(null)} /> : null}
     </NodeViewWrapper>
   );
 }
