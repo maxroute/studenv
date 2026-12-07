@@ -460,6 +460,20 @@ export async function openPageForItem(userId: string, itemId: string) {
   return { noteId: note.id };
 }
 
+/**
+ * A new page that holds one uploaded file, named after it: a file added on
+ * its own (from New or the Library) still opens as an ordinary page, with
+ * room for notes under it.
+ */
+export async function createPageForAsset(userId: string, plan: Plan, assetId: string, context?: RequestContext) {
+  const asset = await noteRepository.ownedAsset(userId, assetId, noteRepository.db);
+  if (!asset) throw httpError("File not found.", 404);
+  const doc = createEmptyNoteDoc();
+  doc.doc.content.unshift({ type: "embed", attrs: { id: generateBlockId(), ref: `asset:${asset.id}` } });
+  const note = await createNote(userId, plan, { title: asset.title, parentId: null, doc }, context);
+  return { noteId: note.id };
+}
+
 /** A rename on the Shelf renames the note (as a new version, so open editors see a conflict). */
 export async function renameNoteFromShelf(userId: string, noteId: string, title: string) {
   await noteRepository.update(userId, noteId, { title: normalizeNoteTitle(title), version: { increment: 1 } }, noteRepository.db);

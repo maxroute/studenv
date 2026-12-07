@@ -14,6 +14,7 @@ import { AppSidebar, type ShellNavigate } from "@/components/shell/app-sidebar";
 import { GlobalSearch } from "@/components/shell/global-search";
 import { PhoneHeader, PhoneTabBar } from "@/components/shell/phone-bars";
 import { PlannerSwitch } from "@/components/shell/planner-switch";
+import { QuickAdd } from "@/components/shell/quick-add";
 import { PageLoader } from "@/components/ui/page-loader";
 
 export function DashboardLayoutClient({
@@ -100,6 +101,7 @@ function DashboardLayoutFrame({
         <PhoneTabBar onNavigate={handleNavigate} />
       </div>
       <GlobalSearch />
+      <QuickAdd />
       <RanganHost launcher={false} />
     </div>
   );

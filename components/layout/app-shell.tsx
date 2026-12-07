@@ -9,6 +9,7 @@ import { RanganHost } from "@/components/rangan/rangan-host";
 import { AppSidebar } from "@/components/shell/app-sidebar";
 import type { ShellUser } from "@/components/shell/account-menu";
 import { GlobalSearch } from "@/components/shell/global-search";
+import { QuickAdd } from "@/components/shell/quick-add";
 import { PhoneHeader, PhoneTabBar } from "@/components/shell/phone-bars";
 
 type AppShellProps = PropsWithChildren<{ user: ShellUser }>;
@@ -47,6 +48,7 @@ export function AppShell({ user, children }: AppShellProps) {
       <FocusSessionManager />
       <VideoPlayerOverlay />
       <GlobalSearch />
+      <QuickAdd />
       <RanganHost launcher={false} />
     </div>
   );
