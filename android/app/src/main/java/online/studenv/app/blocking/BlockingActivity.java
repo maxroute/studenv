@@ -251,6 +251,9 @@ public class BlockingActivity extends Activity {
             String look = AppBlockerService.LAST_LOOK.get(app);
             all.append("\n").append(label(app)).append(": ").append(look == null ? "not looked at yet" : look);
         }
+        for (String app : new TreeSet<>(Phone.browsers(this))) {
+            if (!Phone.BROWSERS.containsKey(app)) all.append("\n").append(label(app)).append(": a browser Studenv can't read");
+        }
         text(into, all.toString(), 12, SOFT, false);
     }
 

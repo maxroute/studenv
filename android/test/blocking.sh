@@ -148,6 +148,27 @@ browse "https://www.iana.org/help/example-domains"; sleep 6
 address_has "iana.org/help" && pass "a never-blocked page opens" || fail "a never-blocked page opens"
 adb exec-out screencap -p > "$SHOTS/after-sites.png"
 
+echo "--- A browser left on a blocked site: opens our own page instead"
+# Opened from Home in a tab of its own, so Back closes the browser and the site is still in its tab.
+title() {
+  curl -s -m 3 http://localhost:9222/json | python3 -c '
+import json, sys
+try: print(next(t["title"] + " | " + t["url"] for t in json.load(sys.stdin) if t.get("type") == "page"))
+except Exception: pass'
+}
+choose 25 '<boolean name="sitesOn" value="true" /><set name="sites"><string>example.com</string></set>'
+adb shell input keyevent KEYCODE_HOME; sleep 1
+browse "https://example.com/"; sleep 8
+echo "NOTE  first: $(title) | $(front)"
+adb shell monkey -p $BROWSER -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+own_page() { title | grep -q "Blocked by Studenv"; }
+if until_ok 20 own_page; then pass "our own page opens there"
+elif title | grep -q "Security Checkpoint"; then echo "NOTE  the website is checking this computer: $(title)"
+elif not_in_front $BROWSER || ! address | grep -q "//example.com"; then echo "NOTE  our page wasn't needed: $(title) | $(front)"
+else fail "our own page opens there"; fi
+echo "NOTE  then: $(title) | $(front)"
+adb exec-out screencap -p > "$SHOTS/own-page.png"
+
 echo "--- Shorts and Reels: an app with Instagram's screen names"
 build_lookalike() {
   local from tools platform out=/tmp/lookalike
