@@ -4,12 +4,26 @@
     <!-- No permissions asked up front: Chrome asks for the microphone, camera and
          files on the website's behalf. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Only asked for when "Warn me if blocking stops" is switched on. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- So a block's check-ups carry on after the phone restarts. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- To list the apps that can be chosen for blocking. -->
+    <!-- To list the apps that can be chosen for blocking, the browsers, and the
+         Home screen (which is never blocked). -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 
@@ -79,7 +93,9 @@
         <activity
             android:name=".blocking.BlockingActivity"
             android:exported="true"
-            android:label="Block distractions">
+            android:label="Block distractions"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -110,6 +126,14 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".blocking.BlockWatch"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Hands the splash image to Chrome. -->
         <provider
