@@ -139,3 +139,24 @@
 /* Each digit's slot is as wide as the widest digit in this serif, so zeros never touch. */
 .digit { width: 0.74em; }
 .colon { width: 0.34em; }
+
+.top .clock { font-size: 30px; }
+.digit { width: 0.72em; }
+.top .clock small { font-size: 13px; }
+
+/* Today comes first: an amber edge on its card, and old tasks in a warning colour. */
+.today .card { border-color: rgba(245, 166, 35, 0.4); border-left: 3px solid var(--amber); }
+.today .quiet { color: #f2efe6; font-size: 14.5px; font-weight: 500; }
+.today .plain { border: 0; background: var(--amber); color: #14100a; font-weight: 700; }
+.today .plain:hover { color: #14100a; filter: brightness(0.95); }
+.today .task { border-top: 3px solid var(--amber); }
+.oldChip { border: 0; background: #e5484d; padding: 7px 13px; color: #fff; font-size: 13px; font-weight: 700; }
+.oldChip:hover { filter: brightness(1.08); }
+
+@media (max-width: 767px) {
+  .top .clock { font-size: 26px; }
+}
+
+/* A little more air between the sections. */
+.home { gap: 22px; }
+.hero { margin-top: 2px; }
