@@ -1,4 +1,5 @@
 import { complete, completeQuick } from "@/lib/ai/providers";
+import { ensureArticleText } from "@/lib/services/article-text.server";
 import { RANGAN_DAILY_LIMIT } from "@/lib/models/rangan.model";
 import * as indexRepository from "@/lib/repositories/rangan-index.repository";
 import * as usageRepository from "@/lib/repositories/rangan-usage.repository";
@@ -22,6 +23,7 @@ export const rangan = createRanganService({
   complete,
   searchLibrary: async (userId, query, limit) => (await ranganIndex.search(userId, query, limit)).results,
   loadSource: (userId, type, id) => ranganIndex.loadSource(userId, type, id),
+  resolveArticle: ensureArticleText,
   recentNoteIds: indexRepository.recentNoteIds,
   completeQuick,
   linkExists: (href) => linkExists(href),

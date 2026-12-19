@@ -81,7 +81,7 @@ const source: LoadedStudySource = {
   itemId: null,
 };
 
-function setup(options: { reply?: string; allowed?: boolean; found?: LoadedStudySource | null; failModel?: boolean } = {}) {
+function setup(options: { reply?: string; allowed?: boolean; found?: LoadedStudySource | null; failModel?: boolean; resolveArticle?: StudyDeps["resolveArticle"] } = {}) {
   const calls = { consumed: 0, refunded: 0, saved: [] as Array<{ front: string; sourceRef: string }>, prompts: [] as string[] };
   const deps: StudyDeps = {
     dailyLimit: 25,
@@ -95,6 +95,7 @@ function setup(options: { reply?: string; allowed?: boolean; found?: LoadedStudy
       calls.refunded += 1;
     },
     findSources: async () => [],
+    ...(options.resolveArticle ? { resolveArticle: options.resolveArticle } : {}),
     loadSource: async (userId, ref) => (userId === "u1" && ref.type === "asset" && ref.id === "asset1" ? (options.found === undefined ? source : options.found) : null),
     complete: async (messages) => {
       calls.prompts.push(messages.map((m) => m.content).join("\n"));
@@ -165,4 +166,29 @@ test("quiz questions link to their passage", async () => {
   assert.equal(quiz.questions[0].answer, 3);
   assert.equal(quiz.questions[0].source.label, "p. 1");
   assert.equal(quiz.partial, false);
+});
+
+test("a saved link is read first, then studied like any source", async () => {
+  const resolved: string[] = [];
+  const { service, calls } = setup({
+    reply: JSON.stringify([{ front: "Q", back: "A", passage: 1 }]),
+    resolveArticle: async (userId, itemId) => {
+      resolved.push(`${userId}:${itemId}`);
+      return { assetId: "asset1" };
+    },
+  });
+  const result = await service.makeFlashcards("u1", { ref: "item:link1" });
+  assert.deepEqual(resolved, ["u1:link1"]);
+  assert.equal(calls.consumed, 1);
+  assert.equal(result.created, 1);
+});
+
+test("a link that cannot be read costs no question", async () => {
+  const { service, calls } = setup({
+    resolveArticle: async () => {
+      throw Object.assign(new Error("Studenv couldn't find the text of this page."), { status: 422 });
+    },
+  });
+  await assert.rejects(service.makeQuiz("u1", { ref: "item:link1" }), (error: { status?: number }) => error.status === 422);
+  assert.equal(calls.consumed, 0);
 });

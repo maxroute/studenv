@@ -48,6 +48,8 @@ export type StudyDeps = {
   /** The user's note or asset with its text, or null when it is not theirs or has no text. */
   loadSource: (userId: string, ref: { type: "note" | "asset"; id: string }) => Promise<LoadedStudySource | null>;
   complete: (messages: ChatMessage[], options?: CompletionOptions) => Promise<CompletionResult>;
+  /** Reads a saved link's page once and keeps its text; returns the asset the text now belongs to. Throws a plain-words error when the page can't be read. */
+  resolveArticle?: (userId: string, itemId: string) => Promise<{ assetId: string }>;
   /**
    * Encyclopedia articles about a subject (title, link, opening summary), for
    * planning when the student's library has nothing on it. Without it, such a
@@ -110,18 +112,19 @@ const PLAN_SYSTEM_PROMPT = [
 ].join(" ");
 
 /** Index type of a study source, as Rangan's index names it. */
-const INDEX_TYPE: Record<StudySourceKind, "note" | "pdf" | "transcript"> = { note: "note", pdf: "pdf", video: "transcript" };
+const INDEX_TYPE: Record<StudySourceKind, "note" | "pdf" | "transcript"> = { note: "note", pdf: "pdf", video: "transcript", article: "transcript" };
 
 const httpError = (message: string, status: number, details?: unknown) => Object.assign(new Error(message), { status, details });
 
 /** Labels {@link passageLabel} gives when a passage has no page or heading. */
-const GENERIC_LABELS = new Set(["Open page", "PDF", "Video"]);
+const GENERIC_LABELS = new Set(["Open page", "PDF", "Video", "Article"]);
 
 /** Where a passage sits, in a few words, for showing next to a card or question. */
 function passageLabel(kind: StudySourceKind, passage: StudyPassage | undefined): string {
   const page = passage ? /^page(\d+)$/.exec(passage.anchor) : null;
   if (page) return `p. ${page[1]}`;
   if (kind === "video") return "Video";
+  if (kind === "article") return passage?.heading.trim() || "Article";
   return passage?.heading.trim() || (kind === "note" ? "Open page" : "PDF");
 }
 
@@ -138,8 +141,10 @@ function sourceLinkFor(source: LoadedStudySource, passage: StudyPassage | undefi
 
 export function createStudyService(deps: StudyDeps) {
   async function prepare(userId: string, input: StudyRequest) {
-    const ref = parseRef(input.ref);
-    if (!ref || (ref.type !== "note" && ref.type !== "asset")) throw httpError("Choose a page, PDF or video to study.", 400);
+    let ref = parseRef(input.ref);
+    // A saved link is read first (before any question is used), then studied like a video's transcript.
+    if (ref?.type === "item" && deps.resolveArticle) ref = { type: "asset", id: (await deps.resolveArticle(userId, ref.id)).assetId };
+    if (!ref || (ref.type !== "note" && ref.type !== "asset")) throw httpError("Choose a page, PDF, video or saved link to study.", 400);
     // Found, owned and readable before a question is used: a wrong link costs nothing.
     const source = await deps.loadSource(userId, { type: ref.type, id: ref.id });
     if (!source || source.passages.length === 0) throw httpError("This has no text Rangan can study yet.", 404);
