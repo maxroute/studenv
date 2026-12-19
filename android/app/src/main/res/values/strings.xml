@@ -6,4 +6,5 @@
         [{\"relation\": [\"delegate_permission/common.handle_all_urls\"],
           \"target\": {\"namespace\": \"web\", \"site\": \"https://studenv-online.vercel.app\"}}]
     </string>
+    <string name="blocker_description">While you choose to block, sends you back to the Home screen when you open one of the apps you picked. Studenv only sees which app is in front, never what is in it.</string>
 </resources>

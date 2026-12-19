@@ -33,6 +33,7 @@ const SCREENS: Array<[string, string, string[]]> = [
   ["Library", "/shelf", ["shelf", "files", "pages"]],
   ["Planner", "/dashboard/planner", ["tasks", "calendar"]],
   ["Focus", "/dashboard/focus", ["timer", "pomodoro"]],
+  ["Block distractions", "/dashboard/block", ["block", "apps", "websites", "notifications", "distraction"]],
   ["Groups", "/dashboard/groups", ["study room", "friends"]],
   ["Flashcards", "/flashcards", ["revise", "quiz"]],
   ["Achievements", "/dashboard/achievements", ["xp", "streak"]],

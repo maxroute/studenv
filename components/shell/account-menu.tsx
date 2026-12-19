@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { signOut } from "next-auth/react";
-import { LogOut, Settings, Trophy, User } from "lucide-react";
+import { LogOut, Settings, Trophy, User, ShieldOff } from "lucide-react";
 import { confirmSignOut } from "@/components/layout/confirm-sign-out";
 import { useUser } from "@/hooks/useUser";
 import { usePopup } from "./use-popup";
@@ -58,6 +58,9 @@ export function AccountMenu({ user: initialUser, placement }: { user?: ShellUser
           </Link>
           <Link href="/dashboard/achievements" role="menuitem" onClick={() => setOpen(false)}>
             <Trophy size={15} aria-hidden="true" /> Achievements
+          </Link>
+          <Link href="/dashboard/block" role="menuitem" onClick={() => setOpen(false)}>
+            <ShieldOff size={15} aria-hidden="true" /> Block distractions
           </Link>
           <Link href="/settings" role="menuitem" onClick={() => setOpen(false)}>
             <Settings size={15} aria-hidden="true" /> Settings
