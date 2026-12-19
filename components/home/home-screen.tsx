@@ -245,45 +245,7 @@ export function HomeScreen() {
         <LiveClock />
       </header>
 
-      <div className={styles.hero}>
-        {session ? (
-          <Link href="/dashboard/focus" className={styles.lock}>
-            <small>{paused ? "Focus paused" : "In focus"} · {session.goal}</small>
-            <strong>
-              <FocusClock /> left
-            </strong>
-            <TimerArt />
-            <i aria-hidden="true"><Play size={22} /></i>
-          </Link>
-        ) : (
-          <button type="button" className={styles.lock} onClick={() => (next ? start(next) : router.push("/dashboard/focus"))}>
-            <small>{next ? next.title : "Focus session"}</small>
-            <strong>Start focus</strong>
-            <TimerArt />
-            <i aria-hidden="true"><Play size={22} /></i>
-          </button>
-        )}
-
-        <Link href="/dashboard/planner" className={styles.week} aria-label="Your study progress. Opens the Planner.">
-          <span className={styles.weekHead}>
-            <b>
-              <Flame size={22} aria-hidden="true" />
-              {stats?.streak ?? "–"}
-            </b>
-            <small>{stats ? `${focusLabel(stats.weekMs)} this week` : ""}</small>
-          </span>
-          <span className={styles.bars} aria-hidden="true">
-            {bars.map((bar, index) => (
-              <span key={index} className={bar.isToday ? styles.todayBar : undefined}>
-                <i style={{ height: `${bar.ms ? Math.max(12, Math.round((bar.ms / longest) * 100)) : 6}%` }} />
-                <small>{bar.letter}</small>
-              </span>
-            ))}
-          </span>
-        </Link>
-      </div>
-
-      <section aria-labelledby="homeToday">
+      <section aria-labelledby="homeToday" className={styles.today}>
         <div className={styles.sectionHead}>
           <h2 id="homeToday">Today</h2>
           {overdue.count > 0 ? (
@@ -323,6 +285,44 @@ export function HomeScreen() {
           </div>
         )}
       </section>
+
+      <div className={styles.hero}>
+        {session ? (
+          <Link href="/dashboard/focus" className={styles.lock}>
+            <small>{paused ? "Focus paused" : "In focus"} · {session.goal}</small>
+            <strong>
+              <FocusClock /> left
+            </strong>
+            <TimerArt />
+            <i aria-hidden="true"><Play size={22} /></i>
+          </Link>
+        ) : (
+          <button type="button" className={styles.lock} onClick={() => (next ? start(next) : router.push("/dashboard/focus"))}>
+            <small>{next ? next.title : "Focus session"}</small>
+            <strong>Start focus</strong>
+            <TimerArt />
+            <i aria-hidden="true"><Play size={22} /></i>
+          </button>
+        )}
+
+        <Link href="/dashboard/planner" className={styles.week} aria-label="Your study progress. Opens the Planner.">
+          <span className={styles.weekHead}>
+            <b>
+              <Flame size={22} aria-hidden="true" />
+              {stats?.streak ?? "–"}
+            </b>
+            <small>{stats ? `${focusLabel(stats.weekMs)} this week` : ""}</small>
+          </span>
+          <span className={styles.bars} aria-hidden="true">
+            {bars.map((bar, index) => (
+              <span key={index} className={bar.isToday ? styles.todayBar : undefined}>
+                <i style={{ height: `${bar.ms ? Math.max(12, Math.round((bar.ms / longest) * 100)) : 6}%` }} />
+                <small>{bar.letter}</small>
+              </span>
+            ))}
+          </span>
+        </Link>
+      </div>
 
       {continueEntries.length ? (
         <section aria-labelledby="homeContinue">

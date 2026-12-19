@@ -55,7 +55,8 @@ async function ofPage(id: string): Promise<Preview> {
   if (ref?.[1] === "item") {
     const item = await json(`/api/items/${ref[2]}`).catch(() => null);
     if (item) {
-      const preview = await ofItem({ type: "item", id: ref[2], itemType: item.type, url: item.url ?? null, excerpt: item.excerpt ?? null }, null).catch(() => NONE);
+      const first = usePlaybackStore.getState().progressByItemId[ref[2]]?.playlist?.videoIds?.[0] ?? null;
+      const preview = await ofItem({ type: "item", id: ref[2], itemType: item.type, url: item.url ?? null, excerpt: item.excerpt ?? null }, first).catch(() => NONE);
       if (preview.kind === "image" || preview.kind === "pdf") return preview;
     }
   } else if (ref) {
