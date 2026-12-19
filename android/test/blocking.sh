@@ -36,7 +36,10 @@ bound() { adb shell dumpsys accessibility | grep -i "bound services" | grep -q "
 
 # settings <minutes left, or 0> <extra xml>: writes the choices the screen would save.
 choose() {
-  adb shell am force-stop $APP
+  # Never "am force-stop": Android answers it by taking the permission away at some later
+  # moment, even from a service that has started again since.
+  adb shell settings put secure enabled_accessibility_services none
+  until_ok 15 unbound || fail "the service stops"
   local until=0
   [ "$1" -gt 0 ] && until=$(( ($(adb shell date +%s) + $1 * 60) * 1000 ))
   cat > /tmp/blocking.xml <<XML
@@ -51,11 +54,12 @@ XML
   adb shell "mkdir -p /data/data/$APP/shared_prefs && cp /data/local/tmp/blocking.xml /data/data/$APP/shared_prefs/blocking.xml \
     && chown -R \$(stat -c %u:%g /data/data/$APP) /data/data/$APP/shared_prefs && chmod 660 /data/data/$APP/shared_prefs/blocking.xml \
     && restorecon -R /data/data/$APP/shared_prefs"
-  # Force-stopping an app takes its permission away a moment later, so keep giving it
-  # back until the service really runs.
+  # End the process, so that the next one reads the new choices.
+  adb shell "pidof $APP | xargs -r kill -9"
   until_ok 40 allowed_and_bound || { fail "the service starts"; adb shell dumpsys accessibility | grep -iE "bound|enabled|binding|crashed" | head; }
   sleep 1
 }
+unbound() { ! bound; }
 allowed_and_bound() {
   bound && return 0
   adb shell settings put secure enabled_accessibility_services $SERVICE
