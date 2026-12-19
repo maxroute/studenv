@@ -50,7 +50,7 @@ jobs:
         run: |
           mkdir -p out
           kind=$([ -n "$KEYSTORE_BASE64" ] && echo release || echo test)
-          apk="out/Studenv-1.0.0-beta.4-android-$kind.apk"
+          apk="out/Studenv-1.0.0-beta.5-android-$kind.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$apk"
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$tools/apksigner" verify --print-certs "$apk" | tee out/signature.txt
@@ -69,6 +69,7 @@ jobs:
     needs: android
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: studenv-android
@@ -92,6 +93,7 @@ jobs:
             adb exec-out screencap -p > shots/launch.png
             adb logcat -d > shots/logcat.txt
             sh -c '! grep -A3 "FATAL EXCEPTION" shots/logcat.txt | grep online.studenv.app'
+            bash android/test/blocking.sh shots
       - uses: actions/upload-artifact@v4
         if: always()
         with:

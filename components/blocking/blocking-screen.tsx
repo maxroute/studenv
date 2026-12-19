@@ -66,7 +66,7 @@ export function BlockingScreen() {
             <Smartphone size={22} aria-hidden="true" />
             <div>
               <strong>Open blocking in the Studenv app</strong>
-              <p>The Android app closes the apps you choose and hides notifications while a block lasts.</p>
+              <p>The Android app blocks the apps, websites and words you choose, and holds notifications while a block lasts.</p>
               <a className={styles.go} href="intent://block#Intent;scheme=studenv;package=online.studenv.app;end">Open blocking settings</a>
             </div>
           </section>

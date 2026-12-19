@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only learns which app is in front; reads no screen content. -->
+<!-- Looks only at which apps are on screen and at a browser's address bar, and
+     asks for more events than this only while a block needs them. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
     android:description="@string/blocker_description"
     android:notificationTimeout="100" />

@@ -47,6 +47,21 @@ This is needed once per installed version. macOS 13 or later.
 
 Some PCs with Smart App Control block unsigned apps completely.
 
+### Android blocking
+Set up in the app's own screen (**Block distractions**), never asked for at first
+start. Everything is off until its switch is flipped, and choices stay on the phone.
+
+- **Apps and websites** need one Accessibility permission. Studenv looks only at
+  which apps are on screen and at the browser's address bar.
+- **Rules** are in `WebRules.java`: sites, whole words, an adult-site switch and a
+  never-block list. Every build runs `src/check` against them.
+- **Adult list**: `android/app/src/main/assets/adult-sites.txt`, taken from
+  StevenBlack/hosts (porn only, MIT, 18 December 2026). It updates only with the app.
+- **Real test**: `android/test/blocking.sh` runs on the build's emulator.
+- **Limits**: pages opened inside other apps aren't checked; bank apps may refuse to
+  open while the permission is on; held notifications return when the block was due to
+  end, even if it is stopped early; the first seconds after a restart aren't covered.
+
 ## What costs money
 | Removes or enables | Needs |
 |---|---|

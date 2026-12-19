@@ -5,7 +5,7 @@ import { downloadPlatform, type DownloadPlatform } from "@/lib/downloads/platfor
 import styles from "./beta.module.css";
 
 // Change the tag here for each new release.
-const RELEASE = "https://github.com/maxroute/studenv/releases/download/v1.0.0-beta.4";
+const RELEASE = "https://github.com/maxroute/studenv/releases/download/v1.0.0-beta.5";
 
 type App = {
   platform: DownloadPlatform;

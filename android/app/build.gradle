@@ -17,8 +17,8 @@ android {
         minSdk 23
         targetSdk 35
         // Raise versionCode with every new .apk, or phones won't take the update.
-        versionCode 4
-        versionName "1.0.0-beta.4"
+        versionCode 5
+        versionName "1.0.0-beta.5"
     }
 
     signingConfigs {
@@ -44,3 +44,22 @@ android {
 dependencies {
     implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.6.2"
 }
+
+// The blocking rules are plain Java, so each build tests them before packaging.
+def rulesClasses = layout.buildDirectory.dir("rules-check")
+tasks.register("compileRules", JavaCompile) {
+    source = files(
+            "src/main/java/online/studenv/app/blocking/WebRules.java",
+            "src/main/java/online/studenv/app/blocking/BlockClock.java",
+            "src/check/java/online/studenv/app/blocking/RulesCheck.java")
+    classpath = files()
+    destinationDirectory = rulesClasses
+    options.encoding = "UTF-8"
+}
+tasks.register("checkRules", JavaExec) {
+    dependsOn "compileRules"
+    classpath = files(rulesClasses)
+    mainClass = "online.studenv.app.blocking.RulesCheck"
+    args file("src/main/assets/adult-sites.txt").path
+}
+preBuild.dependsOn "checkRules"

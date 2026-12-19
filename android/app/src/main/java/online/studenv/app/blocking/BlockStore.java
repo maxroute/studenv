@@ -2,28 +2,87 @@ package online.studenv.app.blocking;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.SystemClock;
+import android.provider.Settings;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
 
 /** What the person chose, kept on this phone only. Everything starts off. */
 final class BlockStore {
+    static final String APPS = "appsOn";
+    static final String SITES = "sitesOn";
+    static final String ADULT = "adultOn";
+    static final String OTHER_BROWSERS = "otherBrowsersOn";
+    static final String NOTIFICATIONS = "notificationsOn";
+    static final String TEXTS_THROUGH = "textsThrough";
+    static final String WARN = "warnOn";
+
+    static final String LIST_APPS = "packages";
+    static final String LIST_SITES = "sites";
+    static final String LIST_WORDS = "words";
+    static final String LIST_ALLOWED = "allowedSites";
+    /** Browsers whose address bar has been read at least once on this phone. */
+    static final String LIST_READ = "readBrowsers";
+
+    private final Context context;
     private final SharedPreferences prefs;
 
     BlockStore(Context context) {
+        this.context = context;
         prefs = context.getSharedPreferences("blocking", Context.MODE_PRIVATE);
     }
 
-    boolean appsOn() { return prefs.getBoolean("appsOn", false); }
-    boolean notificationsOn() { return prefs.getBoolean("notificationsOn", false); }
-    void setAppsOn(boolean on) { prefs.edit().putBoolean("appsOn", on).apply(); }
-    void setNotificationsOn(boolean on) { prefs.edit().putBoolean("notificationsOn", on).apply(); }
+    boolean on(String key) { return prefs.getBoolean(key, TEXTS_THROUGH.equals(key)); }
+    void set(String key, boolean on) { prefs.edit().putBoolean(key, on).apply(); }
 
-    Set<String> packages() { return new HashSet<>(prefs.getStringSet("packages", new HashSet<>())); }
-    void setPackages(Set<String> value) { prefs.edit().putStringSet("packages", new HashSet<>(value)).apply(); }
+    Set<String> list(String key) { return new HashSet<>(prefs.getStringSet(key, Collections.<String>emptySet())); }
+    void add(String key, String value) { Set<String> all = list(key); if (all.add(value)) prefs.edit().putStringSet(key, all).apply(); }
+    void remove(String key, String value) { Set<String> all = list(key); if (all.remove(value)) prefs.edit().putStringSet(key, all).apply(); }
 
-    long until() { return prefs.getLong("until", 0L); }
-    boolean active() { return until() > System.currentTimeMillis(); }
+    boolean blocksApps() { return on(APPS) && !list(LIST_APPS).isEmpty(); }
+    boolean blocksSites() { return on(SITES) && (on(ADULT) || !list(LIST_SITES).isEmpty() || !list(LIST_WORDS).isEmpty()); }
+    /** Both need the phone's Accessibility permission. */
+    boolean needsWatching() { return blocksApps() || blocksSites(); }
+
+    boolean active() { return left() > 0; }
+
+    /** Milliseconds until the block ends; 0 when there is none. */
+    long left() {
+        long clockEnd = prefs.getLong("until", 0L);
+        if (clockEnd == 0) return 0;
+        long start = phoneStart();
+        return BlockClock.left(
+                start >= 0 && prefs.getLong("phoneStart", -1L) == start,
+                SystemClock.elapsedRealtime(), prefs.getLong("runningEnd", 0L),
+                System.currentTimeMillis(), clockEnd, prefs.getLong("length", Long.MAX_VALUE));
+    }
+
     /** A block always has an end. */
-    void start(int minutes) { prefs.edit().putLong("until", System.currentTimeMillis() + minutes * 60_000L).apply(); }
+    void start(int minutes) {
+        long length = minutes * 60_000L;
+        prefs.edit()
+                .putLong("length", length)
+                .putLong("until", System.currentTimeMillis() + length)
+                .putLong("runningEnd", SystemClock.elapsedRealtime() + length)
+                .putLong("phoneStart", phoneStart())
+                .putBoolean("warned", false)
+                .apply();
+    }
     void stop() { prefs.edit().putLong("until", 0L).apply(); }
+
+    /** True the first time in each block, so a warning is never repeated. */
+    boolean firstWarning() {
+        if (prefs.getBoolean("warned", false)) return false;
+        prefs.edit().putBoolean("warned", true).apply();
+        return true;
+    }
+    void clearWarning() { prefs.edit().putBoolean("warned", false).apply(); }
+
+    /** Which start of the phone this is, or -1 where Android doesn't say (before 7.0). */
+    private long phoneStart() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return -1;
+        return Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+    }
 }
