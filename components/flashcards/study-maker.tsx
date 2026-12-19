@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
-import { Check, FileText, Layers, ListChecks, Loader2, Play, RotateCcw, StickyNote, X } from "lucide-react";
+import { Check, FileText, Globe, Layers, ListChecks, Loader2, Play, RotateCcw, StickyNote, X } from "lucide-react";
 import { NotePdfViewer } from "@/components/notes/note-pdf-viewer";
 import type { StudySource } from "@/lib/models/study.model";
 import type { OpenTarget } from "@/lib/rangan/citations";
@@ -30,15 +30,16 @@ const loadSources = async (url: string) => {
 
 /** What to tell the student when making cards or a quiz failed. */
 function failureMessage(result: Response<unknown>) {
-  if (result.status === 429 || result.status === 404 || result.status === 400) return result.error ?? "That did not work.";
+  if (result.status === 429 || result.status === 404 || result.status === 400 || result.status === 422) return result.error ?? "That did not work.";
   return "Rangan couldn't do that right now, so your question was given back. Please try again in a minute.";
 }
 
-const KIND_LABEL = { note: "Page", pdf: "PDF", video: "Video" } as const;
+const KIND_LABEL = { note: "Page", pdf: "PDF", video: "Video", article: "Link" } as const;
 
 function KindIcon({ kind }: { kind: StudySource["kind"] }) {
   if (kind === "pdf") return <FileText size={16} aria-hidden />;
   if (kind === "video") return <Play size={16} aria-hidden />;
+  if (kind === "article") return <Globe size={16} aria-hidden />;
   return <StickyNote size={16} aria-hidden />;
 }
 

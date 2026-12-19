@@ -30,6 +30,15 @@ export async function listStudySources(ownerId: string): Promise<StudySource[]> 
     seen.add(ref);
     sources.push({ ref, kind: source.type === "note" ? "note" : source.type === "pdf" ? "pdf" : "video", title: source.title || "Untitled" });
   }
+  // A transcript that belongs to a saved web page is an article, not a video.
+  const transcriptIds = sources.flatMap((source) => (source.kind === "video" ? [source.ref.slice("asset:".length)] : []));
+  const pages = transcriptIds.length ? await prisma.mediaAsset.findMany({ where: { ownerId, id: { in: transcriptIds }, kind: "webpage" }, select: { id: true, itemId: true } }) : [];
+  const articleAssets = new Set(pages.map((page) => `asset:${page.id}`));
+  const readItems = new Set(pages.flatMap((page) => (page.itemId ? [page.itemId] : [])));
+  for (const source of sources) if (articleAssets.has(source.ref)) source.kind = "article";
+  // Saved links not read yet are offered too: they are read when first used.
+  const links = await prisma.item.findMany({ where: { userId: ownerId, type: "article", url: { not: null }, id: { notIn: [...readItems] } }, select: { id: true, title: true }, orderBy: { updatedAt: "desc" }, take: 100 });
+  for (const link of links) sources.push({ ref: formatRef({ type: "item", id: link.id }), kind: "article", title: link.title || "Untitled link" });
   return sources;
 }
 
@@ -41,11 +50,11 @@ export async function loadStudySource(ownerId: string, ref: { type: "note" | "as
     return note && passages ? { kind: "note", id: ref.id, title: note.title || "Untitled", passages, itemId: null } : null;
   }
   const asset = await prisma.mediaAsset.findFirst({ where: { id: ref.id, ownerId }, select: { title: true, kind: true } });
-  if (!asset || (asset.kind !== "pdf" && asset.kind !== "video")) return null;
+  if (!asset || (asset.kind !== "pdf" && asset.kind !== "video" && asset.kind !== "webpage")) return null;
   const passages = await loadPassages(ownerId, asset.kind === "pdf" ? "pdf" : "transcript", ref.id);
   if (!passages) return null;
   const itemId = (await findItemIdsForAssets(ownerId, [ref.id])).get(ref.id) ?? null;
-  return { kind: asset.kind, id: ref.id, title: asset.title || "Untitled", passages, itemId };
+  return { kind: asset.kind === "webpage" ? "article" : asset.kind, id: ref.id, title: asset.title || "Untitled", passages, itemId };
 }
 
 /**

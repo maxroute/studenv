@@ -56,6 +56,8 @@ export type RanganDeps = {
   complete: (messages: ChatMessage[], options?: CompletionOptions) => Promise<CompletionResult>;
   /** The user's own passages most relevant to `query`, best first. */
   searchLibrary: (userId: string, query: string, limit: number) => Promise<LibraryPassage[]>;
+  /** Reads a saved link's page once and keeps its text; the asset the text now belongs to. */
+  resolveArticle?: (userId: string, itemId: string) => Promise<{ assetId: string }>;
   /** One of the user's sources with all its passages in order, or null when it is not theirs or has no text. */
   loadSource: (userId: string, type: SummarySourceType, id: string) => Promise<{ title: string; passages: LibraryPassage[] } | null>;
   /** The user's most recently edited pages, newest first. */
@@ -1061,7 +1063,9 @@ export function createRanganService(deps: RanganDeps) {
 
   /** A page, PDF or video transcript, summarized with citations to its own blocks or pages. */
   async function summarize(userId: string, input: RanganSummarizeInput): Promise<RanganSummary> {
-    const ref = parseRef(input.ref);
+    let ref = parseRef(input.ref);
+    // A saved link is read first (before a question is used), then summarized like a transcript.
+    if (ref?.type === "item" && deps.resolveArticle) ref = { type: "asset", id: (await deps.resolveArticle(userId, ref.id)).assetId };
     if (!ref || (ref.type !== "note" && ref.type !== "asset")) throw badRef();
     // Found and owned before a question is used: a wrong link costs nothing.
     const source =

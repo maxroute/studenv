@@ -34,7 +34,7 @@ const MINUTE_OPTIONS = [15, 30, 45, 60, 90, 120, 180, 240];
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** Monday first, the way most study weeks are read. */
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-const KIND_ICON = { note: StickyNote, pdf: FileText, video: Play, web: Globe } as const;
+const KIND_ICON = { note: StickyNote, pdf: FileText, video: Play, article: Globe, web: Globe } as const;
 
 /** The plan's sources from the student's library; articles (when the library had nothing) can't be chosen or removed. */
 const librarySources = (plan: StudyPlanResult): StudySource[] => plan.sources.filter((source): source is StudySource => source.kind !== "web");
