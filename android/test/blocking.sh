@@ -132,13 +132,23 @@ for attempt in 1 2 3; do
   echo "NOTE  Android killed Chrome; opening it again"
   browse "https://example.org/"; until_ok 40 address_has "example.org"
 done
-browse "https://example.com/"
-sleep 2; adb exec-out screencap -p > "$SHOTS/card-site.png"
 gone() { not_in_front $BROWSER || ! address | grep -q "//example.com"; }
-until_ok 15 gone && pass "a blocked site is left" || fail "a blocked site is left"
+# Chrome being killed also takes the site away, and proves nothing: only a try where it lives counts.
+for attempt in 1 2 3; do
+  before=$(adb shell pidof $BROWSER)
+  browse "https://example.com/"
+  sleep 2; adb exec-out screencap -p > "$SHOTS/card-site.png"
+  left=no; until_ok 15 gone && left=yes
+  after=$(adb shell pidof $BROWSER)
+  if [ $left = no ]; then fail "a blocked site is left"; break; fi
+  if [ -n "$before" ] && [ "$after" = "$before" ]; then pass "a blocked site is left"; break; fi
+  if [ $attempt = 3 ]; then fail "a blocked site is left (Chrome kept being killed)"; break; fi
+  echo "NOTE  Android killed Chrome; trying the blocked site again"
+  browse "https://example.org/"; until_ok 40 address_has "example.org"; sleep 3
+done
 echo "NOTE  then at: $(address) | $(front)"
 sleep 4
-browse "https://example.org/"; sleep 5
+browse "https://example.org/"; until_ok 40 address_has "example.org"; sleep 3
 in_front $BROWSER && address_has "example.org" && pass "the browser still works afterwards" || fail "the browser still works afterwards"
 browse "https://www.iana.org/domains"
 iana_gone() { not_in_front $BROWSER || ! address | grep -q "iana.org/domains"; }
