@@ -29,8 +29,10 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.text.DateFormat;
 import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -60,6 +62,13 @@ public class AppBlockerService extends AccessibilityService {
 
     /** Null while the phone isn't running the service, whatever its settings say. */
     static AppBlockerService running;
+
+    /** What the last look at each app came to, for "Something not blocked?". Kept in memory only, with no addresses in it. */
+    static final Map<String, String> LAST_LOOK = new HashMap<>();
+
+    private static void note(String app, String what) {
+        LAST_LOOK.put(app, DateFormat.getTimeInstance(DateFormat.MEDIUM).format(new Date()) + ", " + what);
+    }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private BlockStore store;
@@ -420,6 +429,7 @@ public class AppBlockerService extends AccessibilityService {
         String address = address(root, app);
         if (address == null) return null;
         WebRules.Match match = rules.check(address);
+        if (match != null) note(app, "site stopped");
         if (match == null) {
             if (app.equals(stuckBrowser)) stuckBrowser = null;
             return null;
@@ -435,14 +445,21 @@ public class AppBlockerService extends AccessibilityService {
         Rect all = new Rect();
         root.getBoundsInScreen(all);
         Rect part = new Rect();
+        StringBuilder parts = new StringBuilder();
         for (String name : ShortVideos.APPS.get(app).players) {
             for (AccessibilityNodeInfo player : named(root, app, name)) {
+                player.getBoundsInScreen(part);
+                parts.append(' ').append(name).append(player.isVisibleToUser() ? " " : " hidden ")
+                        .append(part.width()).append('x').append(part.height()).append(';');
                 // Apps keep screens they have left around, unseen.
                 if (!player.isVisibleToUser()) continue;
-                player.getBoundsInScreen(part);
-                if (part.intersect(all) && ShortVideos.fills(part.width(), part.height(), all.width(), all.height())) return true;
+                if (part.intersect(all) && ShortVideos.fills(part.width(), part.height(), all.width(), all.height())) {
+                    note(app, "short video stopped");
+                    return true;
+                }
             }
         }
+        note(app, "no short video. Screen " + all.width() + "x" + all.height() + (parts.length() == 0 ? ", no player parts" : ":" + parts));
         if (!app.equals(ShortVideos.FACEBOOK)) return false;
         ArrayDeque<AccessibilityNodeInfo> next = new ArrayDeque<>();
         next.add(root);
@@ -470,13 +487,23 @@ public class AppBlockerService extends AccessibilityService {
         List<AccessibilityNodeInfo> bars = named(root, app, Phone.BROWSERS.get(app));
         if (!bars.isEmpty()) bar = bars.get(0);
         if (bar == null) bar = barByName(root, new int[] {MOST_PARTS});
-        if (bar == null || bar.isFocused()) return null;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bar.isShowingHintText()) return null;
+        if (bar == null) {
+            note(app, "address bar not found");
+            return null;
+        }
+        if (bar.isFocused() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bar.isShowingHintText())) {
+            note(app, "address bar empty or being typed in");
+            return null;
+        }
         CharSequence text = bar.getText() != null ? bar.getText() : bar.getContentDescription();
-        if (text == null || text.length() == 0) return null;
+        if (text == null || text.length() == 0) {
+            note(app, "address bar has no text");
+            return null;
+        }
         // Firefox reads its bar out as "example.com. Search or enter address".
         String shown = bar.getText() != null ? text.toString() : text.toString().split("\\. ")[0];
         if (WebRules.looksLikeSite(shown)) store.add(BlockStore.LIST_READ, app);
+        note(app, WebRules.looksLikeSite(shown) ? "site address read" : "address bar read, but it shows no site");
         return shown;
     }
 

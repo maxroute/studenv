@@ -203,31 +203,20 @@ fi
 
 echo "--- A blocked site reached by a link, in a browser that is already open"
 choose 25 '<boolean name="sitesOn" value="true" /><set name="words"><string>iana</string></set>'
-browse "https://example.com/"; until_ok 30 address_has "example.com"; sleep 5
-# The page's only link is dark blue: find it and tap it.
-link() {
-  adb exec-out screencap > /tmp/shot.raw
-  python3 - /tmp/shot.raw <<'PY'
-import struct, sys
-raw = open(sys.argv[1], "rb").read()
-w, h = struct.unpack("<II", raw[:8]); head = len(raw) - w * h * 4
-hits = []
-for y in range(h // 6, h):
-    for x in range(w):
-        r, g, b = raw[head + (y * w + x) * 4:][:3]
-        if abs(r - 51) < 30 and abs(g - 68) < 30 and abs(b - 136) < 30: hits.append((x, y))
-if len(hits) < 10: sys.exit(1)
-x, y = hits[len(hits) // 2]; print(x, y)
-PY
-}
-if until_ok 10 link > /dev/null; then
-  adb shell input tap $(link)
+# Our own page, filled by one big link, served from this computer.
+mkdir -p /tmp/link && echo '<meta name="viewport" content="width=device-width"><a href="https://www.iana.org/domains" style="position:fixed;inset:0;background:#cde">Next page</a>' > /tmp/link/index.html
+python3 -m http.server 8099 --bind 127.0.0.1 --directory /tmp/link > /dev/null 2>&1 & server=$!
+adb reverse tcp:8099 tcp:8099 > /dev/null
+browse "http://localhost:8099/"
+if until_ok 30 address_has "localhost:8099"; then
+  sleep 5; adb shell input tap 160 400
   card_seen card-link && pass "a blocked site reached by a link is stopped" || fail "a blocked site reached by a link is stopped"
   linked_gone() { not_in_front $BROWSER || ! address | grep -q "iana.org"; }
   until_ok 15 linked_gone && pass "and is left too" || fail "and is left too"
 else
-  fail "the link on the page was found"; echo "NOTE  at: $(address) | $(front)"
+  fail "the page with a link opens"; echo "NOTE  at: $(address) | $(front)"
 fi
+kill $server
 
 echo "--- Shorts and Reels: YouTube's website"
 # The YouTube app can't be tried: the one on this phone only says "Update your app".
@@ -326,6 +315,7 @@ adb shell input swipe 160 540 160 140 600; sleep 1; adb exec-out screencap -p > 
 adb shell input swipe 160 540 160 140 600; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-3.png"
 adb shell input swipe 160 540 160 140 600; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-4.png"
 adb shell input swipe 160 540 160 100 200; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-5.png"
+for n in 1 2 3; do adb shell input swipe 160 540 160 100 200; done; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-6.png"
 
 echo "--- After the block"
 choose 0 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"

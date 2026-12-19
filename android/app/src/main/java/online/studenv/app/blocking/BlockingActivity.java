@@ -202,6 +202,7 @@ public class BlockingActivity extends Activity {
                 handler.postDelayed(rebuild, 600);
             }));
         }
+        buildReport();
     }
 
     private void chooseButton(LinearLayout into, String list) {
@@ -225,6 +226,32 @@ public class BlockingActivity extends Activity {
         if (!waiting.isEmpty()) text(into, "Not seen working yet: " + join(waiting) + ". Open a short video there to check.", 13, SOFT, false);
         if (installed(ShortVideos.FACEBOOK)) text(into, "Facebook works only when it is in English.", 13, SOFT, false);
         text(into, "Also works in your phone's browsers. The TikTok app is all short videos, so choose it under Apps.", 13, SOFT, false);
+    }
+
+    /** For a screenshot when something gets past: what was on, and what the last look at each app came to. */
+    private void buildReport() {
+        LinearLayout into = card();
+        text(into, "Something not blocked?", 16, Color.WHITE, true);
+        text(into, "Open it during a block, come back here and send us a screenshot of this box. It shows no addresses or names.", 13, SOFT, false);
+        StringBuilder all = new StringBuilder();
+        try {
+            all.append("Version ").append(getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
+        } catch (PackageManager.NameNotFoundException e) {
+            all.append("Version unknown");
+        }
+        all.append(", Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL)
+                .append("\nBlock ").append(store.active() ? "on" : "off")
+                .append(", Shorts ").append(!store.on(BlockStore.SHORTS) ? "off" : store.on(BlockStore.SHORTS_ALWAYS) ? "all the time" : "on")
+                .append(", websites ").append(store.blocksSites() ? "on" : "off")
+                .append(", watching ").append(AppBlockerService.running != null ? "yes" : "no");
+        Set<String> apps = new TreeSet<>(ShortVideos.APPS.keySet());
+        apps.addAll(Phone.BROWSERS.keySet());
+        for (String app : apps) {
+            if (!installed(app)) continue;
+            String look = AppBlockerService.LAST_LOOK.get(app);
+            all.append("\n").append(label(app)).append(": ").append(look == null ? "not looked at yet" : look);
+        }
+        text(into, all.toString(), 12, SOFT, false);
     }
 
     /** What stops blocking from working right now, with a way to fix each. */
