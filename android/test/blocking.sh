@@ -76,7 +76,7 @@ echo "--- Apps"
 choose 25 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"
 adb shell input keyevent KEYCODE_HOME
 adb shell monkey -p $TARGET -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
-sleep 1; adb exec-out screencap -p > "$SHOTS/card-app.png"
+for n in 1 2 3 4; do adb exec-out screencap -p > "$SHOTS/card-app-$n.png"; done
 until_ok 10 not_in_front $TARGET && pass "a blocked app is closed" || fail "a blocked app is closed"
 adb shell am start -a android.settings.SETTINGS > /dev/null; sleep 4
 in_front com.android.settings && pass "an app that isn't blocked stays open" || fail "an app that isn't blocked stays open"
@@ -90,8 +90,15 @@ echo "--- Websites"
 choose 25 "<boolean name=\"sitesOn\" value=\"true\" /><boolean name=\"adultOn\" value=\"true\" /><set name=\"sites\"><string>example.com</string></set><set name=\"words\"><string>iana</string></set><set name=\"allowedSites\"><string>iana.org/help</string></set>"
 browse "https://example.org/"
 until_ok 40 address_has "example.org" && pass "an ordinary site opens" || fail "an ordinary site opens"
-sleep 3
-in_front $BROWSER && address_has "example.org" && pass "and stays open" || fail "and stays open"
+# A fresh emulator restarts Play services, and Android kills Chrome along with it. Blocking
+# never ends a process, so the check is repeated only when Chrome's process was killed.
+for attempt in 1 2 3; do
+  before=$(adb shell pidof $BROWSER); sleep 3
+  if in_front $BROWSER && address_has "example.org"; then pass "and stays open"; break; fi
+  if [ $attempt = 3 ] || { [ -n "$before" ] && [ "$(adb shell pidof $BROWSER)" = "$before" ]; }; then fail "and stays open"; break; fi
+  echo "NOTE  Android killed Chrome; opening it again"
+  browse "https://example.org/"; until_ok 40 address_has "example.org"
+done
 browse "https://example.com/"
 sleep 2; adb exec-out screencap -p > "$SHOTS/card-site.png"
 gone() { not_in_front $BROWSER || ! address | grep -q "//example.com"; }
@@ -118,7 +125,7 @@ in_front $TARGET && echo "NOTE  floating window still in front; see floating.png
 echo "--- Notifications"
 choose 25 "<boolean name=\"notificationsOn\" value=\"true\" />"
 adb shell cmd notification allow_listener $HIDER; sleep 2
-adb shell cmd notification post -t Test studenv-test "hello" > /dev/null
+adb shell su 2000 cmd notification post -t Test studenv-test hello
 shown() { adb shell cmd notification list | grep -q "studenv-test"; }
 held() { ! shown && adb shell dumpsys notification --noredact | grep -iA40 "snooze" | grep -q "studenv-test"; }
 until_ok 10 held && pass "a notification is held, not lost" || {
