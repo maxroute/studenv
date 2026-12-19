@@ -9,7 +9,9 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -26,15 +28,21 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * While a block lasts, steps out of blocked apps and blocked websites, behind a
- * "Blocked" card. It looks at two things only: which apps are on screen, and
- * the address bar of a browser. Nothing is kept and nothing leaves the phone.
+ * While a block lasts, steps out of blocked apps, websites and short videos,
+ * behind a "Blocked" card. Puts a pause in front of apps the person chose.
+ *
+ * It looks at three things only: which apps are on screen, the address bar of a
+ * browser, and whether one of four known apps (ShortVideos) is showing its
+ * short-video screen. Nothing is kept and nothing leaves the phone.
  */
 public class AppBlockerService extends AccessibilityService {
     private static final long CARD_MS = 1500;
@@ -42,6 +50,8 @@ public class AppBlockerService extends AccessibilityService {
     private static final long RETRY_MS = 1000;
     /** Step out by now even if the card hasn't been drawn. */
     private static final long DRAW_LIMIT_MS = 500;
+    /** Coming back to an app this soon doesn't pause it again. */
+    private static final long PAUSE_AGAIN_MS = 2 * 60_000;
 
     /** Null while the phone isn't running the service, whatever its settings say. */
     static AppBlockerService running;
@@ -50,6 +60,13 @@ public class AppBlockerService extends AccessibilityService {
     private BlockStore store;
     private WebRules rules;
     private Set<String> blockedApps = Collections.emptySet();
+    private Set<String> pausedApps = Collections.emptySet();
+    private boolean shorts = false;
+    /** A timed block was running at the last refresh. */
+    private boolean blockOn = false;
+    private boolean busy = false;
+    /** Hearing about every change inside pages: only while an app that needs it is on screen. */
+    private boolean hearingPages = false;
     private Set<String> adultSites;
     private boolean closingForGood = false;
     private boolean lookDue = false;
@@ -63,6 +80,14 @@ public class AppBlockerService extends AccessibilityService {
     private int tries = 0;
     /** A browser we left while its tab still showed a blocked page. */
     private String stuckBrowser;
+    /** An app we left while it still showed a short video, so it will open there again. */
+    private String stuckShorts;
+
+    private PauseScreen pause;
+    /** Paused apps that were let through and are still on screen. */
+    private Set<String> through = new HashSet<>();
+    /** When each of them was last left. */
+    private final Map<String, Long> leftAt = new HashMap<>();
 
     private final Runnable look = this::look;
     private final Runnable refresh = this::refresh;
@@ -73,6 +98,15 @@ public class AppBlockerService extends AccessibilityService {
         String label;
         AccessibilityWindowInfo window;
         boolean site;
+        boolean shortVideo;
+    }
+
+    private static final class Screen {
+        /** The first blocked thing, or null. */
+        Found blocked;
+        final Set<String> apps = new HashSet<>();
+        /** An app is there whose pages have to be followed. */
+        boolean pages;
     }
 
     @Override
@@ -86,8 +120,10 @@ public class AppBlockerService extends AccessibilityService {
     void refresh() {
         handler.removeCallbacks(refresh);
         long left = store.left();
-        boolean sites = left > 0 && store.blocksSites();
-        boolean apps = left > 0 && store.blocksApps();
+        blockOn = left > 0;
+        boolean sites = blockOn && store.blocksSites();
+        boolean apps = blockOn && store.blocksApps();
+        shorts = store.on(BlockStore.SHORTS) && (blockOn || store.on(BlockStore.SHORTS_ALWAYS));
 
         blockedApps = new HashSet<>();
         if (apps) blockedApps.addAll(store.list(BlockStore.LIST_APPS));
@@ -96,37 +132,53 @@ public class AppBlockerService extends AccessibilityService {
             unreadable.removeAll(Phone.BROWSERS.keySet());
             blockedApps.addAll(unreadable);
         }
-        blockedApps.removeAll(Phone.alwaysOpen(this));
+        pausedApps = store.pauses() ? store.list(BlockStore.LIST_PAUSED) : new HashSet<>();
+        Set<String> open = Phone.alwaysOpen(this);
+        blockedApps.removeAll(open);
+        pausedApps.removeAll(open);
 
         if (sites && store.on(BlockStore.ADULT) && adultSites == null) adultSites = readAdultSites();
         if (!sites) adultSites = null;
-        rules = sites
-                ? new WebRules(store.list(BlockStore.LIST_SITES), store.list(BlockStore.LIST_WORDS),
-                        store.list(BlockStore.LIST_ALLOWED), store.on(BlockStore.ADULT) ? adultSites : null)
-                : null;
-
-        AccessibilityServiceInfo info = getServiceInfo();
-        if (info != null) {
-            boolean busy = apps || sites;
-            info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                    | (busy ? AccessibilityEvent.TYPE_WINDOWS_CHANGED : 0)
-                    | (sites ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED : 0);
-            info.flags = (busy ? AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS : 0)
-                    | (sites ? AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS : 0);
-            // No delay for apps opening; a little for pages, which change constantly.
-            info.notificationTimeout = sites ? 50 : 0;
-            setServiceInfo(info);
+        rules = null;
+        if (sites || shorts) {
+            Set<String> blockedSites = sites ? store.list(BlockStore.LIST_SITES) : new HashSet<>();
+            if (shorts) blockedSites.addAll(ShortVideos.SITES);
+            rules = new WebRules(blockedSites, sites ? store.list(BlockStore.LIST_WORDS) : Collections.<String>emptySet(),
+                    store.list(BlockStore.LIST_ALLOWED), sites && store.on(BlockStore.ADULT) ? adultSites : null);
         }
+
+        busy = apps || rules != null || !blockedApps.isEmpty() || !pausedApps.isEmpty();
+        listen(false);
         tries = 0;
         stuckBrowser = null;
-        if (left > 0) {
-            handler.postDelayed(refresh, left + 500);
+        stuckShorts = null;
+        if (blockOn) handler.postDelayed(refresh, left + 500);
+        if (busy) {
             lookSoon(0);
         } else {
             handler.removeCallbacks(look);
             lookDue = false;
             hideCard();
+            hidePause();
         }
+    }
+
+    private void listen(boolean pages) {
+        hearingPages = pages;
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info == null) return;
+        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                | (busy ? AccessibilityEvent.TYPE_WINDOWS_CHANGED : 0)
+                | (pages ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED : 0);
+        info.flags = (busy ? AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS : 0)
+                | (rules != null ? AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS : 0);
+        // No delay for apps opening; a little for pages, which change constantly.
+        info.notificationTimeout = pages ? 50 : 0;
+        setServiceInfo(info);
+    }
+
+    private boolean hasPages(String app) {
+        return (rules != null && Phone.BROWSERS.containsKey(app)) || (shorts && ShortVideos.APPS.containsKey(app));
     }
 
     /** Used before opening an app that refuses to run beside this permission. */
@@ -137,11 +189,11 @@ public class AppBlockerService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (store == null || (blockedApps.isEmpty() && rules == null)) return;
+        if (store == null || !busy) return;
         int type = event.getEventType();
         if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            // Pages change constantly. Only a browser's matter, and a few looks a second are enough.
-            if (rules == null || !Phone.BROWSERS.containsKey(String.valueOf(event.getPackageName()))) return;
+            // Pages change constantly. Only these apps' matter, and a few looks a second are enough.
+            if (!hasPages(String.valueOf(event.getPackageName()))) return;
             if (!lookDue) lookSoon(LOOK_GAP_MS);
             return;
         }
@@ -159,23 +211,107 @@ public class AppBlockerService extends AccessibilityService {
     private void look() {
         handler.removeCallbacks(look);
         lookDue = false;
-        if (store == null || !store.active()) {
-            tries = 0;
-            hideCard();
+        if (store == null || !busy) return;
+        if (blockOn && !store.active()) {
+            refresh();
             return;
         }
-        Found found = find();
-        if (found == null) {
-            tries = 0;
-            long shown = SystemClock.uptimeMillis() - cardSince;
-            if (card != null && shown < CARD_MS) lookSoon(CARD_MS - shown);
-            else hideCard();
+        Screen screen = onCallOrAlarm() ? new Screen() : read();
+        Found found = screen.blocked;
+        if (screen.pages != hearingPages) {
+            listen(screen.pages);
+            // Something may have changed before this took effect.
+            if (screen.pages && found == null) lookSoon(LOOK_GAP_MS);
+        }
+        if (found != null) {
+            hidePause();
+            tries++;
+            if (found.shortVideo) leaveShorts(found);
+            else if (found.site) leaveSite(found);
+            else leaveApp(found);
+            lookSoon(RETRY_MS);
             return;
         }
-        tries++;
-        if (found.site) leaveSite(found);
-        else leaveApp(found);
-        lookSoon(RETRY_MS);
+        tries = 0;
+        long shown = SystemClock.uptimeMillis() - cardSince;
+        if (card != null && shown < CARD_MS) lookSoon(CARD_MS - shown);
+        else hideCard();
+        pauseIfNeeded(screen.apps);
+    }
+
+    // ---- The pause ----
+
+    private void pauseIfNeeded(Set<String> apps) {
+        long now = SystemClock.elapsedRealtime();
+        for (String app : through) if (!apps.contains(app)) leftAt.put(app, now);
+        String stop = null;
+        Set<String> still = new HashSet<>();
+        for (String app : apps) {
+            if (!pausedApps.contains(app)) continue;
+            Long gone = leftAt.get(app);
+            if (through.contains(app) || (gone != null && now - gone < PAUSE_AGAIN_MS)) still.add(app);
+            else stop = app;
+        }
+        through = still;
+        if (stop == null) {
+            hidePause();
+        } else if (pause == null || !pause.app.equals(stop)) {
+            hidePause();
+            String app = stop;
+            pause = new PauseScreen(this, app, label(app), () -> {
+                through.add(app);
+                hidePause();
+            }, () -> performGlobalAction(GLOBAL_ACTION_HOME));
+            pause.show();
+        }
+    }
+
+    private void hidePause() {
+        if (pause != null) pause.hide();
+        pause = null;
+    }
+
+    // ---- Stepping out ----
+
+    /** Leaves the short video, not the app: back to where it was opened, or to another tab. */
+    private void leaveShorts(Found found) {
+        int step = tries;
+        showCard(found.label, null, () -> {
+            if (step == 1 && !found.app.equals(stuckShorts)) {
+                // Usually lands on the app's own feed. If that closes the app instead, it
+                // will open at the same video again: remember that.
+                stuckShorts = found.app;
+                performGlobalAction(GLOBAL_ACTION_BACK);
+            } else if (step >= 4) {
+                performGlobalAction(GLOBAL_ACTION_HOME);
+            } else if (!openOtherTab(found, step == 3 ? 1 : 0)) {
+                performGlobalAction(step == 3 ? GLOBAL_ACTION_HOME : GLOBAL_ACTION_BACK);
+            }
+        });
+    }
+
+    private boolean openOtherTab(Found found, int which) {
+        ShortVideos.App known = ShortVideos.APPS.get(found.app);
+        AccessibilityNodeInfo root = found.window.getRoot();
+        if (known == null || root == null || which >= known.exits.size()) return false;
+        String name = known.exits.get(which);
+        for (AccessibilityNodeInfo tab : named(root, found.app, name)) {
+            if (!tab.isVisibleToUser()) continue;
+            if (name.equals(ShortVideos.YOUTUBE_TABS)) tab = firstClickable(tab, new int[] {60});
+            while (tab != null && !tab.isClickable()) tab = tab.getParent();
+            if (tab != null && tab.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        }
+        return false;
+    }
+
+    private static AccessibilityNodeInfo firstClickable(AccessibilityNodeInfo node, int[] budget) {
+        if (node == null || --budget[0] < 0) return null;
+        if (node.isClickable()) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo hit = firstClickable(node.getChild(i), budget);
+            if (hit != null) return hit;
+        }
+        return null;
     }
 
     private void leaveApp(Found found) {
@@ -229,43 +365,92 @@ public class AppBlockerService extends AccessibilityService {
         }
     }
 
-    /** The first blocked app or site on screen: full, split, floating or picture-in-picture. */
-    private Found find() {
-        if (onCall()) return null;
+    /** The apps on screen (full, split, floating or picture-in-picture), and the first blocked thing there. */
+    private Screen read() {
+        Screen screen = new Screen();
         for (AccessibilityWindowInfo window : getWindows()) {
             if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
             AccessibilityNodeInfo root = window.getRoot();
             if (root == null || root.getPackageName() == null) continue;
             String app = root.getPackageName().toString();
-            Found found = new Found();
-            found.app = app;
-            found.window = window;
-            if (blockedApps.contains(app)) {
-                found.label = label(app);
-                return found;
-            }
-            if (rules == null || !Phone.BROWSERS.containsKey(app)) continue;
-            String address = address(root, app);
-            if (address == null) continue;
-            WebRules.Match match = rules.check(address);
-            if (match == null) {
-                if (app.equals(stuckBrowser)) stuckBrowser = null;
-                continue;
-            }
-            found.site = true;
-            found.label = match.kind == WebRules.Kind.SITE ? match.what + " is blocked"
-                    : match.kind == WebRules.Kind.WORD ? "Blocked by your word \u201c" + match.what + "\u201d"
-                    : "This site is blocked";
+            screen.apps.add(app);
+            if (hasPages(app)) screen.pages = true;
+            if (screen.blocked == null) screen.blocked = blocked(window, root, app);
+        }
+        return screen;
+    }
+
+    private Found blocked(AccessibilityWindowInfo window, AccessibilityNodeInfo root, String app) {
+        Found found = new Found();
+        found.app = app;
+        found.window = window;
+        if (blockedApps.contains(app)) {
+            found.label = label(app);
             return found;
         }
-        return null;
+        if (shorts && ShortVideos.APPS.containsKey(app)) {
+            if (!showsShortVideo(root, app)) {
+                if (app.equals(stuckShorts)) stuckShorts = null;
+                return null;
+            }
+            store.add(BlockStore.LIST_SHORTS_SEEN, app);
+            found.shortVideo = true;
+            found.label = ShortVideos.APPS.get(app).what + " blocked";
+            return found;
+        }
+        if (rules == null || !Phone.BROWSERS.containsKey(app)) return null;
+        String address = address(root, app);
+        if (address == null) return null;
+        WebRules.Match match = rules.check(address);
+        if (match == null) {
+            if (app.equals(stuckBrowser)) stuckBrowser = null;
+            return null;
+        }
+        found.site = true;
+        found.label = match.kind == WebRules.Kind.SITE ? match.what + " is blocked"
+                : match.kind == WebRules.Kind.WORD ? "Blocked by your word \u201c" + match.what + "\u201d"
+                : "This site is blocked";
+        return found;
+    }
+
+    private static boolean showsShortVideo(AccessibilityNodeInfo root, String app) {
+        Rect all = new Rect();
+        root.getBoundsInScreen(all);
+        Rect part = new Rect();
+        for (String name : ShortVideos.APPS.get(app).players) {
+            for (AccessibilityNodeInfo player : named(root, app, name)) {
+                // Apps keep screens they have left around, unseen.
+                if (!player.isVisibleToUser()) continue;
+                player.getBoundsInScreen(part);
+                if (part.intersect(all) && ShortVideos.fills(part.width(), part.height(), all.width(), all.height())) return true;
+            }
+        }
+        if (!app.equals(ShortVideos.FACEBOOK)) return false;
+        ArrayDeque<AccessibilityNodeInfo> next = new ArrayDeque<>();
+        next.add(root);
+        for (int seen = 0; seen < 400 && !next.isEmpty(); seen++) {
+            AccessibilityNodeInfo node = next.remove();
+            node.getBoundsInScreen(part);
+            if (node.isVisibleToUser()
+                    && ShortVideos.facebookPlayer(node.getContentDescription(), part.width(), part.height(), all.width())) return true;
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) next.add(child);
+            }
+        }
+        return false;
+    }
+
+    private static List<AccessibilityNodeInfo> named(AccessibilityNodeInfo root, String app, String name) {
+        List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByViewId(app + ":id/" + name);
+        return found == null ? Collections.<AccessibilityNodeInfo>emptyList() : found;
     }
 
     /** What a browser's address bar shows, or null while it is hidden or being typed in. */
     private String address(AccessibilityNodeInfo root, String app) {
         AccessibilityNodeInfo bar = null;
-        List<AccessibilityNodeInfo> named = root.findAccessibilityNodeInfosByViewId(app + ":id/" + Phone.BROWSERS.get(app));
-        if (named != null && !named.isEmpty()) bar = named.get(0);
+        List<AccessibilityNodeInfo> bars = named(root, app, Phone.BROWSERS.get(app));
+        if (!bars.isEmpty()) bar = bars.get(0);
         if (bar == null) bar = barByName(root, new int[] {400});
         if (bar == null || bar.isFocused()) return null;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bar.isShowingHintText()) return null;
@@ -294,10 +479,16 @@ public class AppBlockerService extends AccessibilityService {
         return null;
     }
 
-    /** Ringing or talking, in any app: never in the way of a call. */
-    private boolean onCall() {
+    /** A phone ringing, someone talking or an alarm sounding, in any app: never in the way of those. */
+    private boolean onCallOrAlarm() {
         AudioManager audio = (AudioManager) getSystemService(AUDIO_SERVICE);
-        return audio != null && audio.getMode() != AudioManager.MODE_NORMAL;
+        if (audio == null) return false;
+        if (audio.getMode() != AudioManager.MODE_NORMAL) return true;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false;
+        for (AudioPlaybackConfiguration sound : audio.getActivePlaybackConfigurations()) {
+            if (sound.getAudioAttributes().getUsage() == AudioAttributes.USAGE_ALARM) return true;
+        }
+        return false;
     }
 
     private static boolean isPictureInPicture(AccessibilityWindowInfo window) {
@@ -341,10 +532,10 @@ public class AppBlockerService extends AccessibilityService {
         }
         long since = card != null ? cardSince : SystemClock.uptimeMillis();
         hideCard();
-        long minutes = Math.max(1, (store.left() + 59_999) / 60_000);
+        long minutes = (store.left() + 59_999) / 60_000;
         boolean[] done = {false};
         Runnable once = () -> {
-            if (done[0] || !store.active()) return;
+            if (done[0] || !busy || (blockOn && !store.active())) return;
             done[0] = true;
             after.run();
         };
@@ -356,7 +547,8 @@ public class AppBlockerService extends AccessibilityService {
                 if (!done[0]) postOnAnimation(() -> handler.post(once));
             }
         };
-        view.setText(title + "\n" + minutes + (minutes == 1 ? " minute" : " minutes") + " left");
+        // No time to give for what is blocked all day.
+        view.setText(minutes == 0 ? title : title + "\n" + minutes + (minutes == 1 ? " minute" : " minutes") + " left");
         view.setTextColor(Color.WHITE);
         view.setTextSize(bounds == null ? 22 : 14);
         view.setGravity(Gravity.CENTER);
@@ -402,12 +594,14 @@ public class AppBlockerService extends AccessibilityService {
     @Override
     public void onInterrupt() {
         hideCard();
+        hidePause();
     }
 
     @Override
     public boolean onUnbind(Intent intent) {
         handler.removeCallbacksAndMessages(null);
         hideCard();
+        hidePause();
         if (running == this) running = null;
         // Switched off by the phone or in its settings: say so at once.
         if (!closingForGood) BlockWatch.look(this);

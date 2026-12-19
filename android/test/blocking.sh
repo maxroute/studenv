@@ -148,6 +148,118 @@ browse "https://www.iana.org/help/example-domains"; sleep 6
 address_has "iana.org/help" && pass "a never-blocked page opens" || fail "a never-blocked page opens"
 adb exec-out screencap -p > "$SHOTS/after-sites.png"
 
+echo "--- Shorts and Reels: an app with Instagram's screen names"
+build_lookalike() {
+  local from tools platform out=/tmp/lookalike
+  from=$(dirname "$0")/lookalike
+  tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+  platform=$(ls -d "$ANDROID_HOME"/platforms/android-3[4-9]* | sort -V | head -1)/android.jar
+  rm -rf $out && mkdir -p $out/classes $out/gen \
+    && "$tools/aapt2" compile --dir "$from/res" -o $out/res.zip \
+    && "$tools/aapt2" link -I "$platform" --manifest "$from/AndroidManifest.xml" --java $out/gen -o $out/app.apk $out/res.zip \
+    && javac -nowarn --release 11 -cp "$platform" -d $out/classes "$from/Main.java" $(find $out/gen -name '*.java') \
+    && "$tools/d8" --min-api 26 --lib "$platform" --output $out $(find $out/classes -name '*.class') \
+    && (cd $out && zip -q app.apk classes.dex) \
+    && "$tools/zipalign" -f 4 $out/app.apk $out/aligned.apk \
+    && keytool -genkeypair -keystore $out/key -storepass lookalike -alias a -keyalg RSA -dname CN=Lookalike 2> /dev/null \
+    && "$tools/apksigner" sign --ks $out/key --ks-pass pass:lookalike $out/aligned.apk \
+    && adb install -r $out/aligned.apk
+}
+LOOK=com.instagram.android
+page_is() { adb logcat -d -s Lookalike:I | grep -o "page [a-z]*" | tail -1 | grep -q "page $1"; }
+open_look() { adb shell am start -S -n $LOOK/lookalike.Main "$@" > /dev/null; }
+back_home() { in_front $LOOK && page_is home; }
+if build_lookalike > /tmp/lookalike.log 2>&1; then
+  choose 25 '<boolean name="shortsOn" value="true" />'
+  open_look; sleep 5
+  back_home && pass "the rest of the app stays open" || fail "the rest of the app stays open"
+  open_look --es page reels; sleep 1; adb exec-out screencap -p > "$SHOTS/card-reels.png"
+  until_ok 10 back_home && pass "Reels close, the app doesn't" || fail "Reels close, the app doesn't"
+  # Left with Reels showing, it opens at Reels again. Back alone would shut it out for good.
+  open_look --es page reels --ez stubborn true
+  until_ok 10 not_in_front $LOOK; sleep 3
+  adb shell monkey -p $LOOK -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+  until_ok 10 back_home && pass "an app stuck on Reels can be used again" || fail "an app stuck on Reels can be used again"
+  choose 0 '<boolean name="shortsOn" value="true" />'
+  open_look --es page reels; sleep 5
+  in_front $LOOK && page_is reels && pass "Reels open with no block" || fail "Reels open with no block"
+  choose 0 '<boolean name="shortsOn" value="true" /><boolean name="shortsAlways" value="true" />'
+  open_look --es page reels
+  until_ok 10 back_home && pass "Reels close all the time when asked" || fail "Reels close all the time when asked"
+else
+  fail "the lookalike app builds"; tail -20 /tmp/lookalike.log
+fi
+
+echo "--- Shorts and Reels: the real YouTube app, and the website"
+YT=com.google.android.youtube
+youtube() { adb shell am start -S -a android.intent.action.VIEW -p $YT -d "'https://www.youtube.com/$1'" > /dev/null; }
+# What YouTube really shows, read while nothing is blocked ("uiautomator" suspends the blocker).
+choose 0 ""
+parts() { adb shell "uiautomator dump /sdcard/s.xml > /dev/null 2>&1; cat /sdcard/s.xml; rm -f /sdcard/s.xml" > "$SHOTS/$1.xml"; adb exec-out screencap -p > "$SHOTS/$1.png"; }
+SHORT='resource-id="[^"]*:id/\(reel_recycler\|reel_player_page_container\|reel_watch_player\|reel_watch_fragment_root\)"'
+youtube "shorts/jNQXAC9IVRw"; sleep 12; parts youtube-short
+youtube "watch?v=jNQXAC9IVRw"; sleep 10; parts youtube-video
+echo "NOTE  YouTube $(adb shell dumpsys package $YT | grep -m1 -o 'versionName=.*'); parts of a Short: $(grep -o "$SHORT" "$SHOTS/youtube-short.xml" | sort -u | tr '\n' ' '); of a video: $(grep -o "$SHORT" "$SHOTS/youtube-video.xml" | sort -u | tr '\n' ' ')"
+choose 25 '<boolean name="shortsOn" value="true" />'
+seen_short() { adb shell cat /data/data/$APP/shared_prefs/blocking.xml | grep -A3 shortsSeen | grep -q "$YT"; }
+youtube "watch?v=jNQXAC9IVRw"; sleep 8
+in_front $YT && ! seen_short && pass "an ordinary YouTube video stays open" || fail "an ordinary YouTube video stays open"
+if grep -q "$SHORT" "$SHOTS/youtube-short.xml"; then
+  youtube "shorts/jNQXAC9IVRw"; until_ok 15 seen_short; sleep 3
+  seen_short && pass "a YouTube Short is closed" || fail "a YouTube Short is closed"
+  adb exec-out screencap -p > "$SHOTS/youtube-after.png"
+else
+  echo "NOTE  this YouTube didn't show a Short here, so it wasn't tried; see youtube-short.png"
+fi
+browse "https://m.youtube.com/shorts/jNQXAC9IVRw"
+short_gone() { not_in_front $BROWSER || ! address | grep -q "/shorts/"; }
+sleep 3; until_ok 15 short_gone && pass "Shorts in the browser are left" || fail "Shorts in the browser are left"
+
+echo "--- Pause before opening"
+# band <r,g,b>: "x y" of the middle of a wide button of that colour, if there is one.
+band() {
+  adb exec-out screencap > /tmp/shot.raw
+  python3 - /tmp/shot.raw "$1" <<'PY'
+import struct, sys
+raw = open(sys.argv[1], "rb").read(); want = bytes(map(int, sys.argv[2].split(",")))
+w, h = struct.unpack("<II", raw[:8]); head = len(raw) - w * h * 4; x = w // 5
+rows = [y for y in range(h // 2, h) if raw[head + (y * w + x) * 4:][:3] == want]
+if len(rows) < 30: sys.exit(1)
+print(w // 2, rows[len(rows) // 2])
+PY
+}
+NOT_NOW=245,166,35; OPEN=48,47,43
+paused() { band $NOT_NOW > /dev/null; }
+can_open() { band $OPEN > /dev/null; }
+launch() { adb shell monkey -p $TARGET -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; }
+choose 0 "<boolean name=\"pauseOn\" value=\"true\" /><set name=\"pausedPackages\"><string>$TARGET</string></set>"
+adb shell input keyevent KEYCODE_HOME; launch
+until_ok 8 paused && pass "a pause comes first" || fail "a pause comes first"
+adb exec-out screencap -p > "$SHOTS/pause-1.png"
+can_open && fail "it can't be skipped" || pass "it can't be skipped"
+adb shell input tap $(band $NOT_NOW)
+until_ok 8 not_in_front $TARGET; sleep 1.5
+not_in_front $TARGET && ! paused && pass "Not now leaves the app" || fail "Not now leaves the app"
+launch; until_ok 20 can_open && pass "after the wait it can be opened" || fail "after the wait it can be opened"
+adb exec-out screencap -p > "$SHOTS/pause-2.png"
+adb shell input tap $(band $OPEN); sleep 3
+in_front $TARGET && ! paused && pass "Open opens it" || fail "Open opens it"
+adb shell input keyevent KEYCODE_HOME; sleep 2; launch; sleep 4
+in_front $TARGET && ! paused && pass "coming straight back doesn't pause again" || fail "coming straight back doesn't pause again"
+
+echo "--- An alarm in a blocked app"
+choose 0 ""
+adb shell am start -a android.intent.action.SET_TIMER --ei android.intent.extra.alarm.LENGTH 25 --ez android.intent.extra.alarm.SKIP_UI true > /dev/null
+choose 25 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"
+ringing() { adb shell dumpsys audio | grep "AudioPlaybackConfiguration" | grep "USAGE_ALARM" | grep -q "state:started"; }
+if until_ok 40 ringing; then
+  adb shell input keyevent KEYCODE_HOME; launch; sleep 4
+  in_front $TARGET && pass "a ringing alarm can be reached" || fail "a ringing alarm can be reached"
+else
+  echo "NOTE  no alarm sounded on this phone, so it wasn't tried"
+fi
+adb shell am force-stop $TARGET
+
 echo "--- Small floating window"
 choose 25 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"
 adb shell settings put global enable_freeform_support 1
@@ -175,11 +287,13 @@ warned() { adb shell dumpsys notification --noredact | grep -q "Blocking has sto
 until_ok 15 warned && pass "it says blocking has stopped" || fail "it says blocking has stopped"
 
 echo "--- The screens"
-choose 0 "<boolean name=\"appsOn\" value=\"true\" /><boolean name=\"sitesOn\" value=\"true\" /><boolean name=\"notificationsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set><set name=\"sites\"><string>youtube.com/shorts</string></set><set name=\"words\"><string>cricket</string></set>"
+choose 0 "<boolean name=\"appsOn\" value=\"true\" /><boolean name=\"shortsOn\" value=\"true\" /><boolean name=\"pauseOn\" value=\"true\" /><boolean name=\"sitesOn\" value=\"true\" /><boolean name=\"notificationsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set><set name=\"sites\"><string>youtube.com/shorts</string></set><set name=\"words\"><string>cricket</string></set>"
 adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 4
 adb exec-out screencap -p > "$SHOTS/screen-1.png"
 adb shell input swipe 160 540 160 140 600; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-2.png"
-adb shell input swipe 160 540 160 100 300; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-3.png"
+adb shell input swipe 160 540 160 140 600; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-3.png"
+adb shell input swipe 160 540 160 140 600; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-4.png"
+adb shell input swipe 160 540 160 100 200; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-5.png"
 
 echo "--- After the block"
 choose 0 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"

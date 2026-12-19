@@ -15,16 +15,22 @@ final class BlockStore {
     static final String SITES = "sitesOn";
     static final String ADULT = "adultOn";
     static final String OTHER_BROWSERS = "otherBrowsersOn";
+    static final String SHORTS = "shortsOn";
+    static final String SHORTS_ALWAYS = "shortsAlways";
+    static final String PAUSE = "pauseOn";
     static final String NOTIFICATIONS = "notificationsOn";
     static final String TEXTS_THROUGH = "textsThrough";
     static final String WARN = "warnOn";
 
     static final String LIST_APPS = "packages";
+    static final String LIST_PAUSED = "pausedPackages";
     static final String LIST_SITES = "sites";
     static final String LIST_WORDS = "words";
     static final String LIST_ALLOWED = "allowedSites";
     /** Browsers whose address bar has been read at least once on this phone. */
     static final String LIST_READ = "readBrowsers";
+    /** Apps where a short video has been recognised at least once on this phone. */
+    static final String LIST_SHORTS_SEEN = "shortsSeen";
 
     private final Context context;
     private final SharedPreferences prefs;
@@ -43,8 +49,11 @@ final class BlockStore {
 
     boolean blocksApps() { return on(APPS) && !list(LIST_APPS).isEmpty(); }
     boolean blocksSites() { return on(SITES) && (on(ADULT) || !list(LIST_SITES).isEmpty() || !list(LIST_WORDS).isEmpty()); }
-    /** Both need the phone's Accessibility permission. */
-    boolean needsWatching() { return blocksApps() || blocksSites(); }
+    boolean pauses() { return on(PAUSE) && !list(LIST_PAUSED).isEmpty(); }
+    /** What a timed block does that needs the phone's Accessibility permission. */
+    boolean needsWatching() { return blocksApps() || blocksSites() || on(SHORTS); }
+    /** What needs it even without a block. */
+    boolean allDay() { return pauses() || (on(SHORTS) && on(SHORTS_ALWAYS)); }
 
     boolean active() { return left() > 0; }
 
