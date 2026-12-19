@@ -148,24 +148,29 @@ browse "https://www.iana.org/help/example-domains"; sleep 6
 address_has "iana.org/help" && pass "a never-blocked page opens" || fail "a never-blocked page opens"
 adb exec-out screencap -p > "$SHOTS/after-sites.png"
 
-echo "--- A browser left on a blocked site: opens our own page instead"
-# Opened from Home in a tab of its own, so Back closes the browser and the site is still in its tab.
+echo "--- A blocked site that Back can't leave: our own page instead"
 title() {
   curl -s -m 3 http://localhost:9222/json | python3 -c '
 import json, sys
 try: print(next(t["title"] + " | " + t["url"] for t in json.load(sys.stdin) if t.get("type") == "page"))
 except Exception: pass'
 }
-choose 25 '<boolean name="sitesOn" value="true" /><set name="sites"><string>example.com</string></set>'
-adb shell input keyevent KEYCODE_HOME; sleep 1
-browse "https://example.com/"; sleep 8
-echo "NOTE  first: $(title) | $(front)"
-adb shell monkey -p $BROWSER -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
+# A page that stays after Back, as some sites do: each tap adds steps to its own history.
+mkdir -p /tmp/trap && echo '<meta name="viewport" content="width=device-width"><title>Trap</title><body style="margin:0;height:100vh;background:#fdc" onclick="for(let i=0;i<9;i++)history.pushState(i,0,0);document.title=`Trapped`">Tap me' > /tmp/trap/index.html
+python3 -m http.server 8098 --bind 127.0.0.1 --directory /tmp/trap > /dev/null 2>&1 & trap_server=$!
+adb reverse tcp:8098 tcp:8098 > /dev/null
+choose 0 ""
+browse "http://127.0.0.1:8098/"; until_ok 30 address_has "127.0.0.1:8098"; sleep 4
+adb shell input tap 160 400
+trapped() { title | grep -q "Trapped"; }
+until_ok 10 trapped || { fail "the page that resists Back is ready"; echo "NOTE  at: $(title)"; }
+choose 25 '<boolean name="sitesOn" value="true" /><set name="sites"><string>127.0.0.1</string></set>'
 own_page() { title | grep -q "Blocked by Studenv"; }
-if until_ok 20 own_page; then pass "our own page opens there"
-elif title | grep -q "Security Checkpoint"; then echo "NOTE  the website is checking this computer: $(title)"
-elif not_in_front $BROWSER || ! address | grep -q "//example.com"; then echo "NOTE  our page wasn't needed: $(title) | $(front)"
-else fail "our own page opens there"; fi
+if until_ok 30 own_page; then pass "our own page opens in place of a blocked one"
+elif title | grep -q "Security Checkpoint"; then echo "NOTE  the website is checking this computer, so its page can't be judged here"
+else fail "our own page opens in place of a blocked one"; fi
+sleep 2; in_front $BROWSER && pass "and the browser stays usable" || fail "and the browser stays usable"
+kill $trap_server
 echo "NOTE  then: $(title) | $(front)"
 adb exec-out screencap -p > "$SHOTS/own-page.png"
 
