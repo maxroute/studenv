@@ -15,9 +15,13 @@ failed=0
 pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1"; failed=1; adb exec-out screencap -p > "$SHOTS/fail-$(echo "$1" | tr -c 'a-zA-Z0-9\n' -).png"; }
 front() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity"; }
+# Chrome's own debugging port, newest page first. "uiautomator" can't be used: while
+# it looks at the screen, Android suspends every other accessibility service.
 address() {
-  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
-  adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep "$BROWSER:id/url_bar" | sed 's/.* text="\([^"]*\)".*/\1/'
+  curl -s -m 3 http://localhost:9222/json | python3 -c '
+import json, sys
+try: print(next(t["url"] for t in json.load(sys.stdin) if t.get("type") == "page"))
+except Exception: pass'
 }
 # Waits for a condition rather than for a fixed time: until_ok <seconds> <command...>
 until_ok() {
@@ -28,7 +32,7 @@ until_ok() {
 in_front() { front | grep -q "$1"; }
 not_in_front() { ! front | grep -q "$1"; }
 address_has() { address | grep -q "$1"; }
-bound() { adb shell dumpsys accessibility | grep -A8 -i "bound services" | grep -q "Studenv\|$APP"; }
+bound() { adb shell dumpsys accessibility | grep -i "bound services" | grep -q "Studenv"; }
 
 # settings <minutes left, or 0> <extra xml>: writes the choices the screen would save.
 choose() {
@@ -47,17 +51,24 @@ XML
   adb shell "mkdir -p /data/data/$APP/shared_prefs && cp /data/local/tmp/blocking.xml /data/data/$APP/shared_prefs/blocking.xml \
     && chown -R \$(stat -c %u:%g /data/data/$APP) /data/data/$APP/shared_prefs && chmod 660 /data/data/$APP/shared_prefs/blocking.xml \
     && restorecon -R /data/data/$APP/shared_prefs"
-  # Force-stopping an app takes its permission away, so give it back each time.
-  adb shell settings put secure enabled_accessibility_services none
+  # Force-stopping an app takes its permission away a moment later, so keep giving it
+  # back until the service really runs.
+  until_ok 40 allowed_and_bound || { fail "the service starts"; adb shell dumpsys accessibility | grep -iE "bound|enabled|binding|crashed" | head; }
+  sleep 1
+}
+allowed_and_bound() {
+  bound && return 0
   adb shell settings put secure enabled_accessibility_services $SERVICE
   adb shell settings put secure accessibility_enabled 1
-  until_ok 20 bound || fail "the service starts"
+  until_ok 4 bound
 }
 browse() { adb shell am start -a android.intent.action.VIEW -p $BROWSER -d "'$1'" > /dev/null; }
 
 adb root > /dev/null; adb wait-for-device
 adb shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
 adb shell am set-debug-app --persistent $BROWSER
+adb shell pm grant $BROWSER android.permission.POST_NOTIFICATIONS
+adb forward tcp:9222 localabstract:chrome_devtools_remote > /dev/null
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard
 adb logcat -c
 
@@ -83,8 +94,9 @@ sleep 3
 in_front $BROWSER && address_has "example.org" && pass "and stays open" || fail "and stays open"
 browse "https://example.com/"
 sleep 2; adb exec-out screencap -p > "$SHOTS/card-site.png"
-gone() { not_in_front $BROWSER || ! address | grep -q "^example.com"; }
+gone() { not_in_front $BROWSER || ! address | grep -q "//example.com"; }
 until_ok 15 gone && pass "a blocked site is left" || fail "a blocked site is left"
+echo "NOTE  then at: $(address) | $(front)"
 sleep 4
 browse "https://example.org/"; sleep 5
 in_front $BROWSER && address_has "example.org" && pass "the browser still works afterwards" || fail "the browser still works afterwards"
@@ -107,8 +119,13 @@ echo "--- Notifications"
 choose 25 "<boolean name=\"notificationsOn\" value=\"true\" />"
 adb shell cmd notification allow_listener $HIDER; sleep 2
 adb shell cmd notification post -t Test studenv-test "hello" > /dev/null
-held() { adb shell dumpsys notification --noredact | grep -A20 -i "snoozed notifications" | grep -q "studenv-test"; }
-until_ok 10 held && pass "a notification is held, not lost" || fail "a notification is held, not lost"
+shown() { adb shell cmd notification list | grep -q "studenv-test"; }
+held() { ! shown && adb shell dumpsys notification --noredact | grep -iA40 "snooze" | grep -q "studenv-test"; }
+until_ok 10 held && pass "a notification is held, not lost" || {
+  fail "a notification is held, not lost"
+  shown && echo "NOTE  it is still shown" || echo "NOTE  it isn't shown"
+  adb shell dumpsys notification --noredact | grep -iE "snooz|studenv" | head -20 | sed 's/^/NOTE  /'
+}
 
 echo "--- Permission taken away during a block"
 adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
