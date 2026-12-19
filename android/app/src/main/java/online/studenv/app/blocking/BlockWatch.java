@@ -19,7 +19,7 @@ public class BlockWatch extends BroadcastReceiver {
     private static final String CHANNEL = "blocking";
     private static final int NOTE = 1;
     private static final long EVERY_MS = 5 * 60_000;
-    /** With no block on, only the pause or all-day Shorts blocking can stop: no need to wake the phone. */
+    /** With no block on, only what a switch does all day can stop: no need to wake the phone. */
     private static final long ALL_DAY_MS = 60 * 60_000;
 
     @Override

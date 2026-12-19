@@ -333,6 +333,10 @@ sleep 1; adb shell settings put secure enabled_accessibility_services none
 warned() { adb shell dumpsys notification --noredact | grep -q "Blocking has stopped"; }
 until_ok 15 warned && pass "it says blocking has stopped" || fail "it says blocking has stopped"
 
+# Blocking stands aside while an alarm rings, so the timer from before has to be over.
+adb shell pm clear $TARGET > /dev/null
+silent() { ! ringing; }
+until_ok 15 silent && pass "the timer is over" || fail "the timer is over"
 adb shell am force-stop com.android.settings
 echo "--- Setting it up the way a person does: one switch, one permission, done"
 # Taps the button or switch with this name. The service is off here, so reading the screen gets in nobody's way.

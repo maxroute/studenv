@@ -188,8 +188,10 @@ public class BlockingActivity extends Activity {
             text(now, "Choose them once, then tap how long.", 13, SOFT, false);
         }
         LinearLayout choose = new LinearLayout(this);
+        // Lined up by their text, a label on two lines would be cut off.
+        choose.setBaselineAligned(false);
         share(choose, button(count(store.list(BlockStore.LIST_APPS).size(), "app", "Choose apps"), false, v -> go(BlockStore.LIST_APPS)));
-        share(choose, button(count(store.list(BlockStore.LIST_SITES).size() + store.list(BlockStore.LIST_WORDS).size(), "website", "Choose websites"), false, v -> go(WEBSITES)));
+        share(choose, button(count(store.list(BlockStore.LIST_SITES).size() + store.list(BlockStore.LIST_WORDS).size(), "website", "Choose sites"), false, v -> go(WEBSITES)));
         now.addView(choose);
         if (active) {
             now.addView(button("Stop blocking", true, v -> { store.stop(); changed(); }));
