@@ -90,8 +90,8 @@ rules before relying on the `.apk`.
 1. Run **Build apps** and check the files.
 2. Publish a GitHub Release (for a beta: tag like `v1.0.0-beta.2`, marked as a
    pre-release) with exactly these file names. The `/beta` page's buttons point
-   at that tag, so change `RELEASE` in `app/beta/beta-downloads.tsx` for each
-   new release. Names:
+   at that tag, so change `BETA` in `lib/downloads/release.ts` for each new
+   release; the page's version label follows it. Names:
    `Studenv-android.apk`, `Studenv-windows-setup.exe`,
    `Studenv-mac-apple-silicon.dmg`, `Studenv-mac-intel.dmg`.
 3. First release only: publish it before deploying the website, so the buttons
