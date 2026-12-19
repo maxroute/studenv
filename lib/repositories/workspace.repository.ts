@@ -48,6 +48,12 @@ export async function findAllWorkspaces(userId: string) {
   });
 }
 
+/** Deletes one of the user's boards with its saved states; false when it isn't theirs. */
+export async function deleteWorkspace(id: string, userId: string): Promise<boolean> {
+  const { count } = await prisma.workspace.deleteMany({ where: { id, ownerId: userId } });
+  return count > 0;
+}
+
 export async function renameWorkspace(id: string, userId: string, title: string) {
   return prisma.workspace.update({
     where: { id, ownerId: userId },

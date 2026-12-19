@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import dynamic from "next/dynamic";
 import useSWR from "swr";
 import toast from "react-hot-toast";
@@ -113,9 +113,11 @@ export function LibraryScreen() {
   // The reading-status shortcuts of older links narrow the same status filter.
   const status = filters.status ?? (nav.startsWith("status:") ? (nav.slice("status:".length) as ItemStatus) : undefined);
 
+  // Files and boards waiting out their Undo time are already off the list.
+  const [waiting, setWaiting] = useState<ReadonlySet<string>>(new Set());
   const entries = useMemo(
-    () => libraryEntries({ items, pages: pages.data ?? [], boards: boards.data ?? [], files: files.data ?? [] }),
-    [items, pages.data, boards.data, files.data],
+    () => libraryEntries({ items, pages: pages.data ?? [], boards: boards.data ?? [], files: files.data ?? [] }).filter((entry) => !waiting.has(entry.key)),
+    [items, pages.data, boards.data, files.data, waiting],
   );
   // Searching also looks through the pages inside other pages.
   const searched = useMemo(() => (query.trim() ? [...entries, ...subPageEntries(pages.data ?? [])] : entries), [entries, pages.data, query]);
@@ -292,7 +294,7 @@ export function LibraryScreen() {
     ), { duration: 8000 });
   }
 
-  const selectable = useMemo(() => rows.flatMap(({ entry }) => (entry.kind === "page" && entry.noteId ? [entry.noteId] : [])), [rows]);
+  const selectable = useMemo(() => rows.map(({ entry }) => entry.key), [rows]);
   const allSelected = selectable.length > 0 && selectable.every((id) => selected.has(id));
 
   function toggleSelected(noteId: string) {
@@ -304,20 +306,92 @@ export function LibraryScreen() {
     });
   }
 
+  /**
+   * Deletes rows of any kind. Pages go to the trash, as before. A saved file,
+   * an upload or a board leaves the list at once and is deleted for good after
+   * eight seconds, unless Undo is pressed first; leaving the screen sends the
+   * waiting deletes straight away.
+   */
+  const pending = useRef(new Map<string, { entry: LibraryEntry; timer: number }>());
+  const deleteNow = useCallback(async (entry: LibraryEntry) => {
+    const [type, id] = entry.key.split(":");
+    const url = type === "board" ? `/api/workspace/${id}` : type === "asset" ? `/api/assets/${id}` : `/api/items/${entry.itemId ?? id}`;
+    await fetch(url, { method: "DELETE", keepalive: true });
+  }, []);
+
+  async function deleteEntries(chosen: LibraryEntry[]) {
+    const pagesToTrash = chosen.filter((entry) => entry.kind === "page" && entry.noteId);
+    const others = chosen.filter((entry) => !(entry.kind === "page" && entry.noteId));
+    if (pagesToTrash.length) await trashPages(pagesToTrash.map((entry) => entry.noteId as string), pagesToTrash.length === 1 ? pagesToTrash[0].title : null);
+    if (others.length === 0) return;
+    const keys = others.map((entry) => entry.key);
+    setWaiting((current) => new Set([...current, ...keys]));
+    const finish = () => {
+      for (const entry of others) {
+        const waitingDelete = pending.current.get(entry.key);
+        if (!waitingDelete) continue;
+        window.clearTimeout(waitingDelete.timer);
+        pending.current.delete(entry.key);
+        void deleteNow(entry).then(() => {
+          setWaiting((current) => {
+            const next = new Set(current);
+            next.delete(entry.key);
+            return next;
+          });
+          reload();
+          void boards.mutate();
+        });
+      }
+    };
+    const timer = window.setTimeout(finish, 8000);
+    for (const entry of others) pending.current.set(entry.key, { entry, timer });
+    toast((message) => (
+      <span className={styles.toast}>
+        Deleted {others.length === 1 ? `“${others[0].title}”` : `${others.length} items`}.
+        <button
+          type="button"
+          onClick={() => {
+            toast.dismiss(message.id);
+            window.clearTimeout(timer);
+            for (const key of keys) pending.current.delete(key);
+            setWaiting((current) => {
+              const next = new Set(current);
+              for (const key of keys) next.delete(key);
+              return next;
+            });
+          }}
+        >
+          Undo
+        </button>
+      </span>
+    ), { duration: 8000 });
+  }
+
+  // Leaving the Library sends what is waiting; the person did choose to delete it.
+  useEffect(() => {
+    const waitingDeletes = pending.current;
+    return () => {
+      for (const { entry, timer } of waitingDeletes.values()) {
+        window.clearTimeout(timer);
+        void deleteNow(entry);
+      }
+      waitingDeletes.clear();
+    };
+  }, [deleteNow]);
+
   async function deleteSelected() {
-    const ids = [...selected];
-    if (ids.length === 0) return;
-    const { removed } = trashSelection(pages.data ?? [], ids);
-    const extra = removed.size - ids.filter((id) => removed.has(id)).length;
+    const chosen = entries.filter((entry) => selected.has(entry.key));
+    if (chosen.length === 0) return;
+    const forGood = chosen.filter((entry) => !(entry.kind === "page" && entry.noteId)).length;
     const sure = await askConfirm({
-      title: `Move ${trashLabel(ids.length, null)} to the trash?`,
-      message: `${extra > 0 ? `${extra === 1 ? "1 page" : `${extra} pages`} inside ${ids.length === 1 ? "it" : "them"} will go too. ` : ""}You can undo this right after.`,
-      confirmText: "Move to trash",
+      title: `Delete ${chosen.length === 1 ? `“${chosen[0].title}”` : `${chosen.length} items`}?`,
+      message: forGood > 0 ? `Pages go to the trash. ${forGood === 1 ? "The file or board" : "Files and boards"} will be deleted for good after a few seconds unless you press Undo.` : "Pages go to the trash, and you can undo this right after.",
+      confirmText: "Delete",
       danger: true,
     });
     if (!sure) return;
     stopSelecting();
-    await trashPages(ids, null);
+    await deleteEntries(chosen);
   }
 
   // Escape leaves selecting.
@@ -483,7 +557,7 @@ export function LibraryScreen() {
               const kind = KINDS[entry.kind];
               const Icon = kind.icon;
               const inside = `${entry.subPages} sub-page${entry.subPages === 1 ? "" : "s"}`;
-              const pick = selecting && entry.kind === "page" && entry.noteId ? entry.noteId : null;
+              const pick = selecting ? entry.key : null;
               const picked = pick !== null && selected.has(pick);
               return (
                 <li key={entry.key} style={{ "--depth": depth } as CSSProperties} className={picked ? styles.picked : undefined}>
@@ -554,8 +628,7 @@ export function LibraryScreen() {
                       {inside} <ChevronRight size={12} aria-hidden="true" />
                     </button>
                   ) : null}
-                  {entry.noteId ? (
-                    <PageMenu
+                  <PageMenu
                       noteId={entry.noteId}
                       title={entry.title}
                       pages={pages.data ?? []}
@@ -564,15 +637,10 @@ export function LibraryScreen() {
                       onAdded={openPage}
                       onSelect={() => {
                         setSelecting(true);
-                        setSelected(new Set(entry.noteId ? [entry.noteId] : []));
+                        setSelected(new Set([entry.key]));
                       }}
-                      onDelete={() => {
-                        if (entry.noteId) void trashPages([entry.noteId], entry.title);
-                      }}
+                      onDelete={() => void deleteEntries([entry])}
                     />
-                  ) : (
-                    <span className={styles.moreGap} />
-                  )}
                   {entry.itemId ? (
                     <button
                       type="button"
@@ -594,8 +662,8 @@ export function LibraryScreen() {
       </div>
 
       {selecting ? (
-        <div className={styles.selectBar} role="toolbar" aria-label="Selected pages">
-          <span role="status">{selectable.length === 0 ? "Only pages can be selected, and there are none here" : selected.size === 0 ? "Tick the pages to delete" : `${selected.size} selected`}</span>
+        <div className={styles.selectBar} role="toolbar" aria-label="Selected items">
+          <span role="status">{selectable.length === 0 ? "Nothing here to select" : selected.size === 0 ? "Tick what to delete" : `${selected.size} selected`}</span>
           <button type="button" onClick={() => setSelected(allSelected ? new Set() : new Set(selectable))} disabled={selectable.length === 0}>
             {allSelected ? "Select none" : "Select all"}
           </button>

@@ -1,6 +1,7 @@
 import * as workspaceRepository from "@/lib/repositories/workspace.repository";
 import { CreateWorkspaceInput, SaveSnapshotInput } from "@/lib/models/workspace.model";
 import { auditLog } from "@/lib/repositories/base.repository";
+import { deleteSourceLinks } from "@/lib/repositories/link.repository";
 import { applySceneLinks, planSceneLinks } from "@/lib/services/link-index.service";
 import { createWorkspaceScene, parseWorkspaceSceneJson, serializeWorkspaceScene } from "@/types/workspace";
 
@@ -21,6 +22,13 @@ export async function createWorkspace(
   });
 
   return workspace;
+}
+
+export async function deleteWorkspace(userId: string, id: string, context?: { ip?: string | null; userAgent?: string | null }) {
+  const deleted = await workspaceRepository.deleteWorkspace(id, userId);
+  if (!deleted) throw Object.assign(new Error("Board not found."), { status: 404 });
+  await deleteSourceLinks({ type: "workspace", id });
+  await auditLog({ userId, action: "DELETE_WORKSPACE", resource: "workspace", resourceId: id, ipAddress: context?.ip, userAgent: context?.userAgent });
 }
 
 export async function getWorkspace(userId: string, id: string) {
