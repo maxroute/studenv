@@ -8,7 +8,11 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** "page reels" opens the short videos; "stubborn true" makes Back leave the app from there. */
+/**
+ * "page reels" opens the short videos; "stubborn true" makes Back leave the app from there.
+ * Its screens are marked "not important for accessibility", as parts of real apps are:
+ * Android then reports their changes only to services that ask for them.
+ */
 public class Main extends Activity {
     private String page = "home";
 
@@ -25,6 +29,7 @@ public class Main extends Activity {
         boolean reels = page.equals("reels");
         LinearLayout all = new LinearLayout(this);
         all.setOrientation(LinearLayout.VERTICAL);
+        all.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         // Home has a small preview with the player's name, which must not count.
         add(all, reels ? "A REEL" : "a small preview", com.instagram.android.R.id.clips_viewer_view_pager, reels ? 1 : 0, 120, null);
         if (!reels) add(all, "HOME FEED", 0, 1, 0, null);

@@ -176,6 +176,16 @@ if build_lookalike > /tmp/lookalike.log 2>&1; then
   open_look --es page reels
   card_seen card-reels && pass "Reels get the Blocked card" || fail "Reels get the Blocked card"
   until_ok 10 back_home && pass "Reels close, the app doesn't" || fail "Reels close, the app doesn't"
+  # How people really get there: the app is already open, and nothing but a part of its screen changes.
+  open_look; until_ok 10 back_home; sleep 5
+  taps=$(adb logcat -d -s Lookalike:I | grep -c "page reels")
+  adb shell input tap 160 $(( $(adb shell wm size | grep -oE "[0-9]+$" | tail -1) - 30 ))
+  went() { [ "$(adb logcat -d -s Lookalike:I | grep -c "page reels")" -gt "$taps" ]; }
+  if until_ok 5 went; then
+    until_ok 10 back_home && pass "Reels opened from inside the app close" || fail "Reels opened from inside the app close"
+  else
+    fail "the Reels tab was tapped"
+  fi
   # Left with Reels showing, it opens at Reels again. Back alone would shut it out for good.
   open_look --es page reels --ez stubborn true
   until_ok 10 not_in_front $LOOK; sleep 3
@@ -189,6 +199,34 @@ if build_lookalike > /tmp/lookalike.log 2>&1; then
   until_ok 10 back_home && pass "Reels close all the time when asked" || fail "Reels close all the time when asked"
 else
   fail "the lookalike app builds"; tail -20 /tmp/lookalike.log
+fi
+
+echo "--- A blocked site reached by a link, in a browser that is already open"
+choose 25 '<boolean name="sitesOn" value="true" /><set name="words"><string>iana</string></set>'
+browse "https://example.com/"; until_ok 30 address_has "example.com"; sleep 5
+# The page's only link is dark blue: find it and tap it.
+link() {
+  adb exec-out screencap > /tmp/shot.raw
+  python3 - /tmp/shot.raw <<'PY'
+import struct, sys
+raw = open(sys.argv[1], "rb").read()
+w, h = struct.unpack("<II", raw[:8]); head = len(raw) - w * h * 4
+hits = []
+for y in range(h // 6, h):
+    for x in range(w):
+        r, g, b = raw[head + (y * w + x) * 4:][:3]
+        if abs(r - 51) < 30 and abs(g - 68) < 30 and abs(b - 136) < 30: hits.append((x, y))
+if len(hits) < 10: sys.exit(1)
+x, y = hits[len(hits) // 2]; print(x, y)
+PY
+}
+if until_ok 10 link > /dev/null; then
+  adb shell input tap $(link)
+  card_seen card-link && pass "a blocked site reached by a link is stopped" || fail "a blocked site reached by a link is stopped"
+  linked_gone() { not_in_front $BROWSER || ! address | grep -q "iana.org"; }
+  until_ok 15 linked_gone && pass "and is left too" || fail "and is left too"
+else
+  fail "the link on the page was found"; echo "NOTE  at: $(address) | $(front)"
 fi
 
 echo "--- Shorts and Reels: YouTube's website"
