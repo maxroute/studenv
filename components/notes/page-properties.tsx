@@ -7,13 +7,13 @@ import { Check, ChevronRight, Plus, Trash2, X } from "lucide-react";
 import { pickOne } from "./note-dialogs";
 import { PROPERTY_COLORS, PROPERTY_TYPES, type PropertyColor, type PropertyOption, type PropertyType } from "@/lib/notes/properties";
 
-type Column = { id: string; name: string; type: PropertyType; options: PropertyOption[] };
+export type Column = { id: string; name: string; type: PropertyType; options: PropertyOption[] };
 type Values = Record<string, unknown>;
 type Properties = { columns: Column[]; row: { parentId: string; parentTitle: string; properties: Column[]; values: Values } | null };
 
 const TYPE_LABEL: Record<PropertyType, string> = { text: "Text", url: "Link", checkbox: "Checkbox", select: "Select", multi_select: "Multi-select", date: "Date", number: "Number", page: "Page" };
 
-async function send(url: string, method: string, body?: unknown): Promise<unknown> {
+export async function send(url: string, method: string, body?: unknown): Promise<unknown> {
   const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const json = await response.json().catch(() => null);
   if (!response.ok || !json?.ok) throw new Error(json?.error ?? "That didn't work. Please try again.");
@@ -27,16 +27,26 @@ async function load(url: string): Promise<Properties> {
   return json.data;
 }
 
-const fail = (error: unknown) => toast.error(error instanceof Error ? error.message : "That didn't work. Please try again.");
+export const fail = (error: unknown) => toast.error(error instanceof Error ? error.message : "That didn't work. Please try again.");
 const asText = (value: unknown) => (typeof value === "string" ? value : "");
 const asList = (value: unknown) => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
 
 /** One value, edited in place. Each change is saved at once; an empty one clears it. */
-function ValueEditor({ column, databaseId, value, onChange, pages }: { column: Column; /** The page that defines the column. */ databaseId: string; value: unknown; onChange: (next: unknown) => void; pages: Array<{ id: string; title: string }> }) {
+export function ValueEditor({ column, databaseId, value, onChange, pages, compact = false }: { compact?: boolean; column: Column; /** The page that defines the column. */ databaseId: string; value: unknown; onChange: (next: unknown) => void; pages: Array<{ id: string; title: string }> }) {
   const [draft, setDraft] = useState<string | null>(null);
 
   if (column.type === "checkbox") {
     return <input type="checkbox" checked={value === true} onChange={(event) => onChange(event.target.checked)} aria-label={column.name} />;
+  }
+  if (column.type === "select" && compact) {
+    return (
+      <select className="prop-input" value={asText(value)} onChange={(event) => onChange(event.target.value || null)} aria-label={column.name}>
+        <option value="">—</option>
+        {column.options.map((option) => (
+          <option key={option.id} value={option.id}>{option.name}</option>
+        ))}
+      </select>
+    );
   }
   if (column.type === "select" || column.type === "multi_select") {
     const chosen = column.type === "select" ? (value ? [asText(value)] : []) : asList(value);

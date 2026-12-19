@@ -2375,3 +2375,17 @@ body:has([data-file-viewer]) .notes-dialog-backdrop {
 .prop-add-button:hover { color: var(--amber); }
 .player-notes-body .page-properties { display: none; }
 @media (max-width: 560px) { .prop-row { flex-wrap: wrap; } .prop-name { flex-basis: 100%; } }
+
+/* The table of a page's sub-pages. */
+.page-table { margin: 4px 0 14px; }
+.table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+.page-table table { width: 100%; min-width: 480px; border-collapse: collapse; font-size: 13.5px; }
+.page-table th, .page-table td { border-bottom: 1px solid var(--border); padding: 4px 8px; text-align: left; vertical-align: middle; }
+.page-table thead th { color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.page-table tbody th { max-width: 260px; font-weight: 500; }
+.page-table tbody th a { display: block; overflow: hidden; color: var(--text); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.page-table tbody th a:hover { color: var(--amber); }
+.page-table tbody tr:last-child th, .page-table tbody tr:last-child td { border-bottom: 0; }
+.page-table select.prop-input { width: 100%; background: transparent; }
+.page-table .prop-choices { flex-wrap: wrap; }
+.player-notes-body .page-table { display: none; }
