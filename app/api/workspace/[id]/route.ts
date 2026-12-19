@@ -48,3 +48,16 @@ export async function PATCH(
     );
   }
 }
+
+export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const user = await requireAuth();
+    await workspaceService.deleteWorkspace(user.id, params.id, {
+      ip: req.headers.get("x-forwarded-for") || req.ip,
+      userAgent: req.headers.get("user-agent"),
+    });
+    return NextResponse.json({ ok: true, data: { deleted: true } });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.status === 404 ? "Board not found." : "The board could not be deleted. Please try again shortly." }, { status: error.status || 500 });
+  }
+}

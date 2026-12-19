@@ -24,7 +24,8 @@ export async function send(url: string, method: string, body?: unknown) {
 }
 
 type PageMenuProps = {
-  noteId: string;
+  /** The page behind the row; null for a board or a file with no page. */
+  noteId: string | null;
   title: string;
   pages: MovablePage[];
   /** A PDF, video or link page: it can hold sub-pages, but isn't moved or deleted from here. */
@@ -56,6 +57,7 @@ export function PageMenu({ noteId, title, pages, resource, onChanged, onAdded, o
   };
 
   async function addSubPage() {
+    if (!noteId) return;
     const id = await createEmptyPage(noteId);
     onAdded(noteId);
     onChanged();
@@ -63,6 +65,7 @@ export function PageMenu({ noteId, title, pages, resource, onChanged, onAdded, o
   }
 
   async function move() {
+    if (!noteId) return;
     const current = pages.find((page) => page.id === noteId);
     const parentId = await pickOne({
       title: `Move “${title}”`,
@@ -91,37 +94,37 @@ export function PageMenu({ noteId, title, pages, resource, onChanged, onAdded, o
       </button>
       {open ? (
         <div className={styles.menu} role="menu" ref={menu}>
-          <button type="button" role="menuitem" onClick={run(addSubPage)}>
-            <FilePlus2 size={14} aria-hidden="true" /> Add sub-page
+          {noteId ? (
+            <button type="button" role="menuitem" onClick={run(addSubPage)}>
+              <FilePlus2 size={14} aria-hidden="true" /> Add sub-page
+            </button>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onSelect();
+            }}
+          >
+            <ListChecks size={14} aria-hidden="true" /> Select
           </button>
-          {resource ? null : (
-            <>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  onSelect();
-                }}
-              >
-                <ListChecks size={14} aria-hidden="true" /> Select
-              </button>
-              <button type="button" role="menuitem" onClick={run(move)}>
-                <CornerDownRight size={14} aria-hidden="true" /> Move to…
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                className={styles.danger}
-                onClick={() => {
-                  setOpen(false);
-                  onDelete();
-                }}
-              >
-                <Trash2 size={14} aria-hidden="true" /> Delete
-              </button>
-            </>
+          {resource || !noteId ? null : (
+            <button type="button" role="menuitem" onClick={run(move)}>
+              <CornerDownRight size={14} aria-hidden="true" /> Move to…
+            </button>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            className={styles.danger}
+            onClick={() => {
+              setOpen(false);
+              onDelete();
+            }}
+          >
+            <Trash2 size={14} aria-hidden="true" /> Delete
+          </button>
         </div>
       ) : null}
     </div>
