@@ -51,7 +51,7 @@ public class BlockingActivity extends Activity {
     private static final int RED = Color.rgb(240, 110, 112);
     private static final int SOFT = Color.rgb(176, 172, 162);
     private static final String PRIVACY =
-            "While a block lasts, Studenv looks at two things only: which apps are on your screen, and the address bar of your browser.\n\n"
+            "Studenv looks only at what your choices need: which apps are on your screen, the address bar of your browser, and whether YouTube, Instagram, Facebook or Snapchat is showing a short video.\n\n"
             + "It never looks at messages, photos, passwords or anything else. Nothing is saved, and nothing leaves your phone.\n\n"
             + "On the next screen, find Studenv and switch it on.";
 
@@ -65,7 +65,8 @@ public class BlockingActivity extends Activity {
     private BlockStore store;
     private ScrollView scroll;
     private LinearLayout root;
-    private boolean choosingApps = false;
+    /** The list of apps being chosen (a BlockStore key), or null on the main screen. */
+    private String choosing = null;
     private String appSearch = "";
     private long openedAt = 0;
 
@@ -73,7 +74,7 @@ public class BlockingActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         store = new BlockStore(this);
-        choosingApps = state != null && state.getBoolean("choosingApps");
+        choosing = state == null ? null : state.getString("choosing");
         scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);
         scroll.setFitsSystemWindows(true);
@@ -86,7 +87,7 @@ public class BlockingActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        state.putBoolean("choosingApps", choosingApps);
+        state.putString("choosing", choosing);
     }
 
     @Override
@@ -107,8 +108,8 @@ public class BlockingActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (!choosingApps) { super.onBackPressed(); return; }
-        choosingApps = false;
+        if (choosing == null) { super.onBackPressed(); return; }
+        choosing = null;
         appSearch = "";
         build();
     }
@@ -122,7 +123,7 @@ public class BlockingActivity extends Activity {
     private void build() {
         handler.removeCallbacks(rebuild);
         root.removeAllViews();
-        if (choosingApps) buildApps(); else buildMain();
+        if (choosing != null) buildApps(); else buildMain();
     }
 
     private void changed() {
@@ -159,16 +160,22 @@ public class BlockingActivity extends Activity {
 
         LinearLayout apps = card();
         toggle(apps, "Apps", "Closes the apps you choose and takes you back to where you were.", BlockStore.APPS, true);
-        if (store.on(BlockStore.APPS)) {
-            int count = store.list(BlockStore.LIST_APPS).size();
-            Button choose = button(count == 0 ? "Choose apps" : count + (count == 1 ? " app chosen" : " apps chosen"), false,
-                    v -> { choosingApps = true; scroll.scrollTo(0, 0); build(); });
-            apps.addView(choose);
-        }
+        if (store.on(BlockStore.APPS)) chooseButton(apps, BlockStore.LIST_APPS);
+
+        LinearLayout shorts = card();
+        toggle(shorts, "Shorts and Reels", "Closes only the short videos. The rest of the app keeps working.", BlockStore.SHORTS, true);
+        if (store.on(BlockStore.SHORTS)) buildShorts(shorts);
 
         LinearLayout sites = card();
         toggle(sites, "Websites and words", "Works in your phone's browsers.", BlockStore.SITES, true);
         if (store.on(BlockStore.SITES)) buildSites(sites, active);
+
+        LinearLayout pause = card();
+        toggle(pause, "Pause before opening", "A " + PauseScreen.SECONDS + "-second breath before the apps you choose, then you decide. Works all the time, not only during a block.", BlockStore.PAUSE, true);
+        if (store.on(BlockStore.PAUSE)) {
+            chooseButton(pause, BlockStore.LIST_PAUSED);
+            text(pause, "Coming back within 2 minutes doesn't pause again.", 13, SOFT, false);
+        }
 
         LinearLayout notes = card();
         toggle(notes, "Notifications", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -197,11 +204,32 @@ public class BlockingActivity extends Activity {
         }
     }
 
+    private void chooseButton(LinearLayout into, String list) {
+        int count = store.list(list).size();
+        into.addView(button(count == 0 ? "Choose apps" : count + (count == 1 ? " app chosen" : " apps chosen"), false,
+                v -> { choosing = list; scroll.scrollTo(0, 0); build(); }));
+    }
+
+    private void buildShorts(LinearLayout into) {
+        toggle(into, "All the time", "Not only while a block lasts.", BlockStore.SHORTS_ALWAYS, false);
+        Set<String> seen = new TreeSet<>();
+        Set<String> waiting = new TreeSet<>();
+        Set<String> worked = store.list(BlockStore.LIST_SHORTS_SEEN);
+        for (String app : ShortVideos.APPS.keySet()) {
+            if (installed(app)) (worked.contains(app) ? seen : waiting).add(label(app));
+        }
+        if (!seen.isEmpty()) text(into, "Working: " + join(seen), 13, SOFT, false);
+        if (!waiting.isEmpty()) text(into, "Not seen working yet: " + join(waiting) + ". Open a short video there to check.", 13, SOFT, false);
+        if (installed(ShortVideos.FACEBOOK)) text(into, "Facebook works only when it is in English.", 13, SOFT, false);
+        text(into, "Also works in your phone's browsers. The TikTok app is all short videos, so choose it under Apps.", 13, SOFT, false);
+    }
+
     /** What stops blocking from working right now, with a way to fix each. */
     private void problems(LinearLayout into) {
-        boolean wanted = store.on(BlockStore.APPS) || store.on(BlockStore.SITES);
+        boolean wanted = needsWatching(BlockStore.APPS) || needsWatching(BlockStore.SITES)
+                || needsWatching(BlockStore.SHORTS) || needsWatching(BlockStore.PAUSE);
         if (wanted && !Phone.watchingAllowed(this)) {
-            problem(into, "Apps and websites can't be blocked yet: Studenv is off in your phone's Accessibility settings.", "Switch it on", v -> askAccessibility());
+            problem(into, "Nothing can be blocked or paused yet: Studenv is off in your phone's Accessibility settings.", "Switch it on", v -> askAccessibility());
             if (Build.VERSION.SDK_INT >= 33) {
                 TextView help = text(into, "Greyed out there? Open Studenv's app info, tap \u22ee, then \u201cAllow restricted settings\u201d.", 13, AMBER, false);
                 help.setOnClickListener(v -> appSettings());
@@ -267,7 +295,7 @@ public class BlockingActivity extends Activity {
 
     private void begin(int minutes) {
         if (!store.needsWatching() && !store.on(BlockStore.NOTIFICATIONS)) {
-            say("First switch something on below and choose what to block.");
+            say(store.on(BlockStore.PAUSE) ? "The pause already works without this. To block, switch something else on below." : "First switch something on below and choose what to block.");
             return;
         }
         boolean ready = (store.needsWatching() && Phone.watchingAllowed(this))
@@ -286,8 +314,10 @@ public class BlockingActivity extends Activity {
     private void buildApps() {
         boolean active = store.active();
         root.addView(button("\u2190 Back", false, v -> onBackPressed()));
-        text(root, "Choose apps", 26, Color.WHITE, true);
+        String list = choosing;
+        text(root, list.equals(BlockStore.LIST_PAUSED) ? "Apps to pause" : "Apps to block", 26, Color.WHITE, true);
         text(root, active ? "Locked until the block ends." : "Your phone app, Settings and Home screen always work, so they aren't here.", 13, SOFT, false);
+        text(root, "Studenv itself opens inside your browser, so choosing that browser affects Studenv too.", 13, SOFT, false);
 
         final List<String[]> items = new ArrayList<>();
         PackageManager pm = getPackageManager();
@@ -297,7 +327,7 @@ public class BlockingActivity extends Activity {
             String app = info.activityInfo.packageName;
             if (open.add(app)) items.add(new String[] {String.valueOf(info.loadLabel(pm)), app});
         }
-        Set<String> chosen = store.list(BlockStore.LIST_APPS);
+        Set<String> chosen = store.list(list);
         Collections.sort(items, (a, b) -> {
             boolean first = chosen.contains(a[1]);
             return first != chosen.contains(b[1]) ? (first ? -1 : 1) : a[0].compareToIgnoreCase(b[0]);
@@ -328,7 +358,8 @@ public class BlockingActivity extends Activity {
             box.setChecked(chosen.contains(item[1]));
             box.setEnabled(!active);
             box.setOnCheckedChangeListener((b, on) -> {
-                if (on) store.add(BlockStore.LIST_APPS, item[1]); else store.remove(BlockStore.LIST_APPS, item[1]);
+                if (on) store.add(list, item[1]); else store.remove(list, item[1]);
+                if (AppBlockerService.running != null) AppBlockerService.running.refresh();
             });
             rows.addView(box);
         }
@@ -364,13 +395,19 @@ public class BlockingActivity extends Activity {
         store.set(key, on);
         changed();
         if (!on) return;
-        if ((key.equals(BlockStore.APPS) || key.equals(BlockStore.SITES)) && !Phone.watchingAllowed(this)) {
+        if (needsWatching(key) && !Phone.watchingAllowed(this)) {
             askAccessibility();
         } else if (key.equals(BlockStore.NOTIFICATIONS) && !Phone.notificationsAllowed(this)) {
             open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
         } else if (key.equals(BlockStore.WARN) && !Phone.warningsAllowed(this) && Build.VERSION.SDK_INT >= 33) {
             requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
         }
+    }
+
+    /** True for a switch that is on and works through the Accessibility permission. */
+    private boolean needsWatching(String key) {
+        return store.on(key) && (key.equals(BlockStore.APPS) || key.equals(BlockStore.SITES)
+                || key.equals(BlockStore.SHORTS) || key.equals(BlockStore.PAUSE));
     }
 
     // ---- Pieces ----
@@ -511,6 +548,10 @@ public class BlockingActivity extends Activity {
         } catch (PackageManager.NameNotFoundException e) {
             return app;
         }
+    }
+
+    private boolean installed(String app) {
+        return getPackageManager().getLaunchIntentForPackage(app) != null;
     }
 
     private static String join(Set<String> names) {

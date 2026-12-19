@@ -12,36 +12,41 @@ import android.os.Build;
 import android.os.SystemClock;
 
 /**
- * Looks in every few minutes while a block lasts, and says so if the phone has
+ * Looks in every few minutes while a block lasts (hourly for what works all day), and says so if the phone has
  * switched blocking off. A blocker that stops in silence is worse than none.
  */
 public class BlockWatch extends BroadcastReceiver {
     private static final String CHANNEL = "blocking";
     private static final int NOTE = 1;
     private static final long EVERY_MS = 5 * 60_000;
+    /** With no block on, only the pause or all-day Shorts blocking can stop: no need to wake the phone. */
+    private static final long ALL_DAY_MS = 60 * 60_000;
 
     @Override
     public void onReceive(Context context, Intent intent) {
         look(context);
     }
 
-    /** Checks now, and again in a few minutes for as long as the block lasts. */
+    /** Checks now, and again later for as long as there is something to check. */
     static void look(Context context) {
         BlockStore store = new BlockStore(context);
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         PendingIntent again = PendingIntent.getBroadcast(context, 0, new Intent(context, BlockWatch.class), PendingIntent.FLAG_IMMUTABLE);
         NotificationManager notes = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         long left = store.left();
-        if (left <= 0) {
+        boolean block = left > 0;
+        if (!block && !store.allDay()) {
             alarms.cancel(again);
             notes.cancel(NOTE);
             return;
         }
-        alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + Math.min(left + 1000, EVERY_MS), again);
+        long now = SystemClock.elapsedRealtime();
+        if (block) alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, now + Math.min(left + 1000, EVERY_MS), again);
+        else alarms.set(AlarmManager.ELAPSED_REALTIME, now + ALL_DAY_MS, again);
 
-        boolean stopped = (store.needsWatching() && !Phone.watchingAllowed(context))
-                || (store.on(BlockStore.NOTIFICATIONS) && !Phone.notificationsAllowed(context));
+        boolean watching = store.allDay() || (block && store.needsWatching());
+        boolean stopped = (watching && !Phone.watchingAllowed(context))
+                || (block && store.on(BlockStore.NOTIFICATIONS) && !Phone.notificationsAllowed(context));
         if (!stopped) {
             store.clearWarning();
             notes.cancel(NOTE);

@@ -92,6 +92,26 @@ public final class RulesCheck {
         is("too short", WebRules.cleanWord("of"), null);
         is("hindi word", WebRules.cleanWord("गेम"), "गेम");
 
+        // Short videos: in a browser...
+        WebRules shorts = new WebRules(ShortVideos.SITES, NONE, NONE, null);
+        for (String video : new String[] {"m.youtube.com/shorts/abc?si=1", "youtube.com/shorts", "instagram.com/reel/abc/",
+                "instagram.com/reels/", "m.facebook.com/reel/123", "snapchat.com/spotlight", "tiktok.com/@a/video/1"}) {
+            stops(shorts, video);
+        }
+        for (String rest : new String[] {"youtube.com/watch?v=abc", "youtube.com/@shorts", "instagram.com/direct/inbox",
+                "instagram.com/p/abc", "facebook.com/groups/1", "snapchat.com/add/a", "google.com/search?q=youtube+shorts"}) {
+            opens(shorts, rest);
+        }
+        // ...and in the apps. Sizes of Facebook's are ones measured on a phone.
+        is("a full player", ShortVideos.fills(1080, 2148, 1080, 2400), true);
+        is("a row of previews", ShortVideos.fills(1080, 700, 1080, 2400), false);
+        is("no window", ShortVideos.fills(0, 0, 0, 0), false);
+        is("facebook reels tab", ShortVideos.facebookPlayer("Reel", 1080, 2054, 1080), true);
+        is("facebook reel from the feed", ShortVideos.facebookPlayer("Reel by A", 1080, 1920, 1080), true);
+        is("facebook feed card", ShortVideos.facebookPlayer("Reel", 1080, 1619, 1080), false);
+        is("facebook other", ShortVideos.facebookPlayer("Reelection news", 1080, 2054, 1080), false);
+        is("facebook no label", ShortVideos.facebookPlayer(null, 1080, 2054, 1080), false);
+
         // The clock.
         long min = 60_000;
         is("running", BlockClock.left(true, 10 * min, 35 * min, 0, 0, 25 * min), 25 * min);

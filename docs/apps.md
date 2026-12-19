@@ -51,14 +51,24 @@ Some PCs with Smart App Control block unsigned apps completely.
 Set up in the app's own screen (**Block distractions**), never asked for at first
 start. Everything is off until its switch is flipped, and choices stay on the phone.
 
-- **Apps and websites** need one Accessibility permission. Studenv looks only at
-  which apps are on screen and at the browser's address bar.
+- **Apps, websites, Shorts and Reels, and the pause** need one Accessibility
+  permission. Studenv looks only at which apps are on screen, at the browser's
+  address bar, and at whether YouTube, Instagram, Facebook or Snapchat is showing
+  its short-video screen.
+- **Shorts and Reels**: the names of those screens are in `ShortVideos.java`. An
+  app's update can change them; the videos then open again until the list is
+  updated. Facebook hides its names, so it works in English only. Runs during a
+  block, or all the time if asked.
+- **Pause before opening**: ten seconds, then a choice. Works without a block;
+  coming back within two minutes doesn't pause again.
 - **Rules** are in `WebRules.java`: sites, whole words, an adult-site switch and a
   never-block list. Every build runs `src/check` against them.
 - **Adult list**: `android/app/src/main/assets/adult-sites.txt`, taken from
   StevenBlack/hosts (porn only, MIT, 18 December 2026). It updates only with the app.
-- **Real test**: `android/test/blocking.sh` runs on the build's emulator.
-- **Limits**: pages opened inside other apps aren't checked; bank apps may refuse to
+- **Real test**: `android/test/blocking.sh` runs on the build's emulator, with a
+  stand-in for Instagram (`android/test/lookalike`) that is never shipped.
+- **Limits**: Studenv opens inside the phone's browser, so blocking or pausing that
+  browser affects Studenv too; pages opened inside other apps aren't checked; bank apps may refuse to
   open while the permission is on; held notifications return when the block was due to
   end, even if it is stopped early; the first seconds after a restart aren't covered.
 
