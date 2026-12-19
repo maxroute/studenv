@@ -22,7 +22,7 @@ function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (nex
 }
 
 /** A list of names with a box to add one. */
-function Names({ items, add, remove, placeholder }: { items: string[]; add: (name: string) => void; remove: (name: string) => void; placeholder: string }) {
+function Names({ items, add, remove, placeholder, locked }: { items: string[]; add: (name: string) => void; remove: (name: string) => void; placeholder: string; locked: boolean }) {
   const [draft, setDraft] = useState("");
   return (
     <div className={styles.names}>
@@ -30,7 +30,7 @@ function Names({ items, add, remove, placeholder }: { items: string[]; add: (nam
         {items.map((name) => (
           <span key={name} className={styles.chip}>
             {name}
-            <button type="button" onClick={() => remove(name)} aria-label={`Stop blocking ${name}`}>
+            <button type="button" disabled={locked} onClick={() => remove(name)} aria-label={`Stop blocking ${name}`}>
               <X size={12} aria-hidden="true" />
             </button>
           </span>
@@ -44,8 +44,8 @@ function Names({ items, add, remove, placeholder }: { items: string[]; add: (nam
           setDraft("");
         }}
       >
-        <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={placeholder} aria-label={placeholder} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-        <button type="submit" disabled={!draft.trim()}>Add</button>
+        <input value={draft} disabled={locked} onChange={(event) => setDraft(event.target.value)} placeholder={placeholder} aria-label={placeholder} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+        <button type="submit" disabled={locked || !draft.trim()}>Add</button>
       </form>
     </div>
   );
@@ -136,7 +136,7 @@ export function BlockingScreen() {
             <div>
               <strong>Apps</strong>
               <p>Closes these apps while a block lasts.</p>
-              {config.appsOn ? <Names items={config.apps} add={addTo("apps")} remove={removeFrom("apps")} placeholder="An app, like Discord" /> : null}
+              {config.appsOn ? <Names items={config.apps} add={addTo("apps")} remove={removeFrom("apps")} placeholder="An app, like Discord" locked={Boolean(status?.active)} /> : null}
             </div>
             <Switch on={config.appsOn} onChange={(next) => change({ appsOn: next })} label="Block apps" disabled={status?.active} />
           </section>
@@ -146,7 +146,7 @@ export function BlockingScreen() {
             <div>
               <strong>Websites</strong>
               <p>{status?.supported.sites ? "Blocks these sites in every browser. Your computer asks for its password when a block starts and ends." : "Not available on this computer."}</p>
-              {config.sitesOn ? <Names items={config.sites} add={addTo("sites")} remove={removeFrom("sites")} placeholder="A site, like youtube.com" /> : null}
+              {config.sitesOn ? <Names items={config.sites} add={addTo("sites")} remove={removeFrom("sites")} placeholder="A site, like youtube.com" locked={Boolean(status?.active)} /> : null}
             </div>
             <Switch on={config.sitesOn} onChange={(next) => change({ sitesOn: next })} label="Block websites" disabled={!status?.supported.sites || status?.active} />
           </section>

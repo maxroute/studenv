@@ -22,6 +22,8 @@ const APP_FILES = [
   "app-shell.js",
   "shell-rules.js",
   "smoke-check.js",
+  "blocker.js",
+  "blocking-logic.js",
   "timer-logic.js",
   "preload.js",
   "preload-mini.js",
@@ -35,6 +37,14 @@ const APP_FILES = [
   "assets/icon.png",
   "assets/mark.svg",
 ];
+
+// A file the app loads but this list lacks would crash the packaged app at start-up.
+for (const file of APP_FILES.filter((name) => name.endsWith(".js"))) {
+  const source = fs.readFileSync(path.join(HERE, file), "utf8");
+  for (const [, required] of source.matchAll(/require\("\.\/([\w-]+)"\)/g)) {
+    if (!APP_FILES.includes(`${required}.js`)) throw new Error(`${file} needs ${required}.js, which is not in APP_FILES`);
+  }
+}
 
 const run = (command, args) => execFileSync(command, args, { stdio: ["ignore", "pipe", "inherit"] }).toString();
 const setText = (plist, key, value) => run("plutil", ["-replace", key, "-string", value, plist]);
