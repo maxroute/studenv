@@ -8,6 +8,7 @@ const logic = require("./timer-logic");
 const studenv = require("./app-shell");
 const { MIN_SIZE } = require("./shell-rules");
 const { smokeTest } = require("./smoke-check");
+const blocker = require("./blocker");
 
 // The installed app opens the live site; `npm start` opens the copy on this computer.
 const APP_URL = logic.appUrl(
@@ -181,6 +182,13 @@ function fromWebsite(event) {
   );
 }
 
+// Blocking: the same rule as the timer, only the Studenv site in the main window may ask.
+ipcMain.handle("blocking:status", (event) => (fromWebsite(event) ? blocker.status() : null));
+ipcMain.handle("blocking:config", (event, value) => (fromWebsite(event) ? blocker.setConfig(value) : null));
+ipcMain.handle("blocking:start", (event, minutes) => (fromWebsite(event) ? blocker.start(minutes) : { ok: false, error: "Not allowed." }));
+ipcMain.handle("blocking:stop", (event) => (fromWebsite(event) ? blocker.stop() : { ok: false, error: "Not allowed." }));
+ipcMain.handle("blocking:focus", (event, running) => (fromWebsite(event) ? blocker.focus(running === true) : null));
+
 const fromMini = (event) => alive(miniWindow) && event.sender === miniWindow.webContents;
 
 function ask(command) {
@@ -241,13 +249,25 @@ if (!app.requestSingleInstanceLock()) {
   studenv.keepOnStudenv(APP_URL);
   app.on("second-instance", showMainWindow);
   app.on("activate", showMainWindow);
-  app.on("before-quit", () => {
+  let quitChecked = false;
+  app.on("before-quit", (event) => {
+    if (!quitChecked) {
+      // A block that is still running is asked about before the app goes.
+      event.preventDefault();
+      void blocker.beforeQuit(alive(mainWindow) ? mainWindow : null).then((go) => {
+        if (!go) return;
+        quitChecked = true;
+        app.quit();
+      });
+      return;
+    }
     quitting = true;
     if (alive(miniWindow)) miniWindow.destroy();
   });
   app.on("window-all-closed", () => app.quit());
   void app.whenReady().then(() => {
     loadSettings();
+    void blocker.resume(null);
     studenv.limitPermissions(APP_URL);
     studenv.watchDownloads();
     studenv.buildMenu({ appUrl: APP_URL, mainWindow: () => mainWindow, timerMenu: timerMenu() });
