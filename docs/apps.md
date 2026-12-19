@@ -49,16 +49,21 @@ Some PCs with Smart App Control block unsigned apps completely.
 
 ### Android blocking
 Set up in the app's own screen (**Block distractions**), never asked for at first
-start. Everything is off until its switch is flipped, and choices stay on the phone.
+start. Everything starts off, and choices stay on the phone.
 
-- **Apps, websites, Shorts and Reels, and the pause** need one Accessibility
-  permission. Studenv looks only at which apps are on screen, at the browser's
+- **Switches** (Shorts and Reels, adult sites, the pause) work from the moment they
+  are on, with no block running. **Apps and websites** are blocked for 25, 50 or 90
+  minutes.
+
+- **All of them** need one Accessibility permission, asked for the first time one is
+  used; Studenv then comes back by itself and starts. It looks only at which apps are on screen, at the browser's
   address bar, and at whether YouTube, Instagram, Facebook or Snapchat is showing
   its short-video screen.
 - **Shorts and Reels**: the names of those screens are in `ShortVideos.java`. An
   app's update can change them; the videos then open again until the list is
-  updated. Facebook hides its names, so it works in English only. Runs during a
-  block, or all the time if asked.
+  updated. Facebook hides its names, so it works in English only.
+- **"Something not blocked?"** shares a short report: the phone, what is on, and what
+  the last look at each app came to. No addresses and nothing the person chose.
 - **Pause before opening**: ten seconds, then a choice. Works without a block;
   coming back within two minutes doesn't pause again.
 - **Rules** are in `WebRules.java`: sites, whole words, an adult-site switch and a

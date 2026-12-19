@@ -217,12 +217,12 @@ if build_lookalike > /tmp/lookalike.log 2>&1; then
   until_ok 10 not_in_front $LOOK; sleep 3
   adb shell monkey -p $LOOK -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
   until_ok 10 back_home && pass "an app stuck on Reels can be used again" || fail "an app stuck on Reels can be used again"
-  choose 0 '<boolean name="shortsOn" value="true" />'
+  choose 0 ""
   open_look --es page reels; sleep 5
-  in_front $LOOK && page_is reels && pass "Reels open with no block" || fail "Reels open with no block"
-  choose 0 '<boolean name="shortsOn" value="true" /><boolean name="shortsAlways" value="true" />'
+  in_front $LOOK && page_is reels && pass "Reels open with the switch off" || fail "Reels open with the switch off"
+  choose 0 '<boolean name="shortsOn" value="true" />'
   open_look --es page reels
-  until_ok 10 back_home && pass "Reels close all the time when asked" || fail "Reels close all the time when asked"
+  until_ok 10 back_home && pass "Reels close with the switch on and no block" || fail "Reels close with the switch on and no block"
 else
   fail "the lookalike app builds"; tail -20 /tmp/lookalike.log
 fi
@@ -248,18 +248,18 @@ echo "--- Shorts and Reels: YouTube's website"
 # The YouTube app can't be tried: the one on this phone only says "Update your app".
 # A real Short. An ordinary video's id here would turn into a /watch page and prove nothing.
 SHORT=https://m.youtube.com/shorts/0pBIn6zz394
-choose 0 '<boolean name="shortsOn" value="true" />'
+choose 0 ""
 browse "$SHORT"; until_ok 30 address_has "/shorts/"; sleep 4
 if in_front $BROWSER && address_has "/shorts/"; then
-  pass "a Short plays with no block"
+  pass "a Short plays with the switch off"
   adb shell input keyevent KEYCODE_HOME
-  choose 25 '<boolean name="shortsOn" value="true" />'
+  choose 0 '<boolean name="shortsOn" value="true" />'
   browse "$SHORT"
   card_seen card-short && pass "a Short in the browser gets the Blocked card" || fail "a Short in the browser gets the Blocked card"
   short_gone() { not_in_front $BROWSER || ! address | grep -q "/shorts/"; }
   until_ok 15 short_gone && pass "and is left" || fail "and is left"
 else
-  fail "a Short plays with no block"; echo "NOTE  at: $(address) | $(front)"
+  fail "a Short plays with the switch off"; echo "NOTE  at: $(address) | $(front)"
 fi
 
 echo "--- Pause before opening"
@@ -333,15 +333,56 @@ sleep 1; adb shell settings put secure enabled_accessibility_services none
 warned() { adb shell dumpsys notification --noredact | grep -q "Blocking has stopped"; }
 until_ok 15 warned && pass "it says blocking has stopped" || fail "it says blocking has stopped"
 
-echo "--- The screens"
-choose 0 "<boolean name=\"appsOn\" value=\"true\" /><boolean name=\"shortsOn\" value=\"true\" /><boolean name=\"pauseOn\" value=\"true\" /><boolean name=\"sitesOn\" value=\"true\" /><boolean name=\"notificationsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set><set name=\"sites\"><string>youtube.com/shorts</string></set><set name=\"words\"><string>cricket</string></set>"
-adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 4
-adb exec-out screencap -p > "$SHOTS/screen-1.png"
-adb shell input swipe 160 540 160 140 600; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-2.png"
-adb shell input swipe 160 540 160 140 600; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-3.png"
-adb shell input swipe 160 540 160 140 600; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-4.png"
-adb shell input swipe 160 540 160 100 200; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-5.png"
-for n in 1 2 3; do adb shell input swipe 160 540 160 100 200; done; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-6.png"
+adb shell am force-stop com.android.settings
+echo "--- Setting it up the way a person does: one switch, one permission, done"
+# Taps the button or switch with this name. The service is off here, so reading the screen gets in nobody's way.
+tap_text() {
+  adb shell "uiautomator dump /sdcard/s.xml > /dev/null 2>&1; cat /sdcard/s.xml; rm -f /sdcard/s.xml" > /tmp/s.xml
+  local at; at=$(python3 - "$1" <<'PY'
+import re, sys
+import xml.etree.ElementTree as ET
+try: tree = ET.parse("/tmp/s.xml")
+except ET.ParseError: sys.exit(1)
+want = sys.argv[1].lower()
+nodes = [n for n in tree.iter("node") if want in (n.get("text", ""), n.get("content-desc", "")) or want in (n.get("text", "").lower(), n.get("content-desc", "").lower())]
+nodes.sort(key=lambda n: n.get("clickable") != "true")
+if not nodes: sys.exit(1)
+a, b, c, d = map(int, re.findall(r"\d+", nodes[0].get("bounds"))); print((a + c) // 2, (b + d) // 2)
+PY
+) || return 1
+  adb shell input tap $at
+}
+adb shell settings put secure enabled_accessibility_services none; until_ok 15 unbound
+adb shell "pidof $APP | xargs -r kill -9; rm -f /data/data/$APP/shared_prefs/blocking.xml"
+adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 3
+adb exec-out screencap -p > "$SHOTS/setup-1.png"
+until_ok 15 tap_text "Block Shorts and Reels"; sleep 1.5; adb exec-out screencap -p > "$SHOTS/setup-2.png"
+until_ok 15 tap_text "Continue"; until_ok 10 in_front com.android.settings; sleep 2
+# The last tap in the phone's own settings differs from phone to phone, so it is done for it here.
+adb shell settings put secure enabled_accessibility_services $SERVICE; adb shell settings put secure accessibility_enabled 1
+until_ok 15 in_front BlockingActivity && pass "comes back by itself once allowed" || fail "comes back by itself once allowed"
+sleep 2; adb exec-out screencap -p > "$SHOTS/setup-3.png"
+open_look --es page reels
+until_ok 10 back_home && pass "and Reels are blocked, with nothing else to set" || fail "and Reels are blocked, with nothing else to set"
+
+echo "--- A block that has to wait for the permission starts by itself"
+choose 0 "<set name=\"packages\"><string>$TARGET</string></set><set name=\"words\"><string>reddit</string></set>"
+adb shell settings put secure enabled_accessibility_services none; until_ok 15 unbound
+adb shell "pidof $APP | xargs -r kill -9"
+adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 3
+adb exec-out screencap -p > "$SHOTS/screen-chosen.png"
+until_ok 15 tap_text "1 website"; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-websites.png"
+until_ok 15 tap_text "← Back"; sleep 1
+until_ok 15 tap_text "25 min"; until_ok 15 tap_text "Continue"; until_ok 10 in_front com.android.settings; sleep 2
+adb shell settings put secure enabled_accessibility_services $SERVICE; adb shell settings put secure accessibility_enabled 1
+until_ok 15 in_front BlockingActivity || fail "comes back after a block was asked for"
+sleep 2; adb exec-out screencap -p > "$SHOTS/screen-blocking.png"
+adb shell monkey -p $TARGET -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 1
+until_ok 10 not_in_front $TARGET && pass "the block starts by itself once allowed" || fail "the block starts by itself once allowed"
+adb shell settings put secure enabled_accessibility_services none; until_ok 15 unbound
+adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 2
+adb shell input swipe 160 540 160 100 200; sleep 1
+until_ok 15 tap_text "More options"; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-more.png"
 
 echo "--- After the block"
 choose 0 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"

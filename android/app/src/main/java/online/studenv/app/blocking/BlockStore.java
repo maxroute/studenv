@@ -11,12 +11,9 @@ import java.util.Set;
 
 /** What the person chose, kept on this phone only. Everything starts off. */
 final class BlockStore {
-    static final String APPS = "appsOn";
-    static final String SITES = "sitesOn";
     static final String ADULT = "adultOn";
     static final String OTHER_BROWSERS = "otherBrowsersOn";
     static final String SHORTS = "shortsOn";
-    static final String SHORTS_ALWAYS = "shortsAlways";
     static final String PAUSE = "pauseOn";
     static final String NOTIFICATIONS = "notificationsOn";
     static final String TEXTS_THROUGH = "textsThrough";
@@ -27,10 +24,6 @@ final class BlockStore {
     static final String LIST_SITES = "sites";
     static final String LIST_WORDS = "words";
     static final String LIST_ALLOWED = "allowedSites";
-    /** Browsers whose address bar has been read at least once on this phone. */
-    static final String LIST_READ = "readBrowsers";
-    /** Apps where a short video has been recognised at least once on this phone. */
-    static final String LIST_SHORTS_SEEN = "shortsSeen";
 
     private final Context context;
     private final SharedPreferences prefs;
@@ -47,13 +40,14 @@ final class BlockStore {
     void add(String key, String value) { Set<String> all = list(key); if (all.add(value)) prefs.edit().putStringSet(key, all).apply(); }
     void remove(String key, String value) { Set<String> all = list(key); if (all.remove(value)) prefs.edit().putStringSet(key, all).apply(); }
 
-    boolean blocksApps() { return on(APPS) && !list(LIST_APPS).isEmpty(); }
-    boolean blocksSites() { return on(SITES) && (on(ADULT) || !list(LIST_SITES).isEmpty() || !list(LIST_WORDS).isEmpty()); }
+    /** Choosing something is all it takes: the block starts with a tap on its length. */
+    boolean blocksApps() { return !list(LIST_APPS).isEmpty(); }
+    boolean blocksSites() { return !list(LIST_SITES).isEmpty() || !list(LIST_WORDS).isEmpty(); }
     boolean pauses() { return on(PAUSE) && !list(LIST_PAUSED).isEmpty(); }
     /** What a timed block does that needs the phone's Accessibility permission. */
-    boolean needsWatching() { return blocksApps() || blocksSites() || on(SHORTS); }
-    /** What needs it even without a block. */
-    boolean allDay() { return pauses() || (on(SHORTS) && on(SHORTS_ALWAYS)); }
+    boolean needsWatching() { return blocksApps() || blocksSites(); }
+    /** What works from the moment its switch is on, with or without a block, and needs it too. */
+    boolean allDay() { return pauses() || on(SHORTS) || on(ADULT); }
 
     boolean active() { return left() > 0; }
 

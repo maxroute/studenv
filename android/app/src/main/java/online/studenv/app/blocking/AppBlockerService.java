@@ -114,6 +114,8 @@ public class AppBlockerService extends AccessibilityService {
         AccessibilityWindowInfo window;
         boolean site;
         boolean shortVideo;
+        /** Blocked by a switch, not by the block that is running: no time left to show. */
+        boolean always;
     }
 
     private static final class Screen {
@@ -127,6 +129,8 @@ public class AppBlockerService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         running = this;
+        // Back to where the person was, so they needn't find the way themselves.
+        BlockingActivity.comeBack(this);
         store = new BlockStore(this);
         refresh();
     }
@@ -138,11 +142,12 @@ public class AppBlockerService extends AccessibilityService {
         blockOn = left > 0;
         boolean sites = blockOn && store.blocksSites();
         boolean apps = blockOn && store.blocksApps();
-        shorts = store.on(BlockStore.SHORTS) && (blockOn || store.on(BlockStore.SHORTS_ALWAYS));
+        shorts = store.on(BlockStore.SHORTS);
+        boolean adult = store.on(BlockStore.ADULT);
 
         blockedApps = new HashSet<>();
         if (apps) blockedApps.addAll(store.list(BlockStore.LIST_APPS));
-        if (sites && store.on(BlockStore.OTHER_BROWSERS)) {
+        if ((sites || adult) && store.on(BlockStore.OTHER_BROWSERS)) {
             Set<String> unreadable = Phone.browsers(this);
             unreadable.removeAll(Phone.BROWSERS.keySet());
             blockedApps.addAll(unreadable);
@@ -152,14 +157,14 @@ public class AppBlockerService extends AccessibilityService {
         blockedApps.removeAll(open);
         pausedApps.removeAll(open);
 
-        if (sites && store.on(BlockStore.ADULT) && adultSites == null) adultSites = readAdultSites();
-        if (!sites) adultSites = null;
+        if (adult && adultSites == null) adultSites = readAdultSites();
+        if (!adult) adultSites = null;
         rules = null;
-        if (sites || shorts) {
+        if (sites || shorts || adult) {
             Set<String> blockedSites = sites ? store.list(BlockStore.LIST_SITES) : new HashSet<>();
             if (shorts) blockedSites.addAll(ShortVideos.SITES);
             rules = new WebRules(blockedSites, sites ? store.list(BlockStore.LIST_WORDS) : Collections.<String>emptySet(),
-                    store.list(BlockStore.LIST_ALLOWED), sites && store.on(BlockStore.ADULT) ? adultSites : null);
+                    store.list(BlockStore.LIST_ALLOWED), adult ? adultSites : null);
         }
 
         busy = apps || rules != null || !blockedApps.isEmpty() || !pausedApps.isEmpty();
@@ -301,7 +306,7 @@ public class AppBlockerService extends AccessibilityService {
     /** Leaves the short video, not the app: back to where it was opened, or to another tab. */
     private void leaveShorts(Found found) {
         int step = tries;
-        showCard(found.label, null, () -> {
+        showCard(found.label, found.always, null, () -> {
             if (step == 1 && !found.app.equals(stuckShorts)) {
                 // Usually lands on the app's own feed. If that closes the app instead, it
                 // will open at the same video again: remember that.
@@ -349,7 +354,7 @@ public class AppBlockerService extends AccessibilityService {
         // Back returns to where the app was opened from; Home is for one that keeps coming back.
         // A small window that survives both stays covered until it is closed.
         int step = tries;
-        showCard(found.label + " is blocked", step <= 2 ? null : bounds, () -> {
+        showCard(found.label + " is blocked", found.always, step <= 2 ? null : bounds, () -> {
             if (isPictureInPicture(found.window)) {
                 AccessibilityNodeInfo root = found.window.getRoot();
                 if (root != null) root.performAction(AccessibilityNodeInfo.ACTION_DISMISS);
@@ -363,7 +368,7 @@ public class AppBlockerService extends AccessibilityService {
 
     private void leaveSite(Found found) {
         int step = tries;
-        showCard(found.label, null, () -> {
+        showCard(found.label, found.always, null, () -> {
             if (step == 1 && !found.app.equals(stuckBrowser)) {
                 // Usually lands on the page the link was on. If that closes the browser
                 // instead, the blocked page is still in its tab: remember that.
@@ -420,8 +425,8 @@ public class AppBlockerService extends AccessibilityService {
                 if (app.equals(stuckShorts)) stuckShorts = null;
                 return null;
             }
-            store.add(BlockStore.LIST_SHORTS_SEEN, app);
             found.shortVideo = true;
+            found.always = true;
             found.label = ShortVideos.APPS.get(app).what + " blocked";
             return found;
         }
@@ -435,6 +440,7 @@ public class AppBlockerService extends AccessibilityService {
             return null;
         }
         found.site = true;
+        found.always = match.kind == WebRules.Kind.ADULT || (shorts && ShortVideos.SITES.contains(match.what));
         found.label = match.kind == WebRules.Kind.SITE ? match.what + " is blocked"
                 : match.kind == WebRules.Kind.WORD ? "Blocked by your word \u201c" + match.what + "\u201d"
                 : "This site is blocked";
@@ -502,7 +508,6 @@ public class AppBlockerService extends AccessibilityService {
         }
         // Firefox reads its bar out as "example.com. Search or enter address".
         String shown = bar.getText() != null ? text.toString() : text.toString().split("\\. ")[0];
-        if (WebRules.looksLikeSite(shown)) store.add(BlockStore.LIST_READ, app);
         note(app, WebRules.looksLikeSite(shown) ? "site address read" : "address bar read, but it shows no site");
         return shown;
     }
@@ -570,14 +575,14 @@ public class AppBlockerService extends AccessibilityService {
      * Covers the screen (or a small window), then runs "after". The card has to be
      * drawn first: stepping out sooner shows the app closing, and the card late.
      */
-    private void showCard(String title, Rect bounds, Runnable after) {
+    private void showCard(String title, boolean always, Rect bounds, Runnable after) {
         if (card != null && (bounds == null ? cardBounds == null : bounds.equals(cardBounds))) {
             after.run();
             return;
         }
         long since = card != null ? cardSince : SystemClock.uptimeMillis();
         hideCard();
-        long minutes = (store.left() + 59_999) / 60_000;
+        long minutes = always ? 0 : (store.left() + 59_999) / 60_000;
         boolean[] done = {false};
         Runnable once = () -> {
             if (done[0] || !busy || (blockOn && !store.active())) return;
@@ -592,7 +597,7 @@ public class AppBlockerService extends AccessibilityService {
                 if (!done[0]) postOnAnimation(() -> handler.post(once));
             }
         };
-        // No time to give for what is blocked all day.
+        // No time to give for what a switch blocks.
         view.setText(minutes == 0 ? title : title + "\n" + minutes + (minutes == 1 ? " minute" : " minutes") + " left");
         view.setTextColor(Color.WHITE);
         view.setTextSize(bounds == null ? 22 : 14);
