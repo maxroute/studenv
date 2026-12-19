@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { cleanPropertyName, guessPropertyType, normalizeValue, parseOptions, parseValue, serializeValue, type PropertyOption } from "./properties";
+import { cleanPropertyName, guessPropertyType, looseDay, normalizeValue, parseOptions, parseValue, serializeValue, type PropertyOption } from "./properties";
 
 const OPTIONS: PropertyOption[] = [
   { id: "a", name: "To do", color: "red" },
@@ -96,5 +96,23 @@ describe("guessPropertyType", () => {
     assert.equal(guessPropertyType(["A long thought", "Another one", "Something else"]), "text");
     assert.equal(guessPropertyType(["Intro", "Ch 2"], () => true), "page");
     assert.equal(guessPropertyType(["", " "]), "text");
+  });
+});
+
+describe("looseDay", () => {
+  it("reads ISO days, Notion's written days and ranges", () => {
+    assert.deepEqual(looseDay("2026-12-07"), { start: "2026-12-07" });
+    assert.deepEqual(looseDay("December 7, 2026"), { start: "2026-12-07" });
+    assert.deepEqual(looseDay("Dec 7, 2026"), { start: "2026-12-07" });
+    assert.deepEqual(looseDay("December 7, 2026 → December 9, 2026"), { start: "2026-12-07", end: "2026-12-09" });
+    assert.deepEqual(looseDay("December 9, 2026 → December 7, 2026"), { start: "2026-12-09" });
+  });
+
+  it("refuses everything else", () => {
+    for (const text of ["", "2026", "Monday", "Feb 30, 2026", "7 December", "Smarch 4, 2026", "12/07/2026"]) assert.equal(looseDay(text), null, text);
+  });
+
+  it("makes a column of written days a date column", () => {
+    assert.equal(guessPropertyType(["December 7, 2026", "", "March 1, 2027"]), "date");
   });
 });

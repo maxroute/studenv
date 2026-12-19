@@ -16,6 +16,7 @@ import { generateBlockId } from "@/lib/notes/block-ids";
 /** A page's properties: the columns it defines for the pages inside it, and its own values for its parent's columns. */
 
 export const MAX_COLUMNS = 30;
+const OPTION_COLORS = ["blue", "green", "orange", "purple", "red", "pink", "yellow", "brown"] as const;
 
 const httpError = (message: string, status: number) => Object.assign(new Error(message), { status });
 
@@ -106,6 +107,73 @@ export async function setValue(userId: string, noteId: string, propertyId: strin
   }
   await repository.putValue(noteId, propertyId, serializeValue(value));
   return { value: value.value };
+}
+
+/**
+ * Applies an import's columns and cells to a database page. Columns are found
+ * by name (made when missing); choices come by name and are made as needed; only
+ * pages directly inside the database take values.
+ */
+export async function importProperties(
+  userId: string,
+  databaseId: string,
+  input: { columns: Array<{ name: string; type: PropertyType }>; rows: Array<{ id: string; values: Record<string, unknown> }> },
+) {
+  await ownedPage(userId, databaseId);
+  const existing = await repository.listColumns(userId, databaseId);
+  const byName = new Map<string, ColumnRow & { sortKey: string }>(existing.map((column) => [column.name.toLowerCase(), column]));
+  let last = existing.at(-1)?.sortKey ?? null;
+  const columns: Array<{ id: string; name: string; type: PropertyType; options: PropertyOption[] }> = [];
+  for (const wanted of input.columns.slice(0, MAX_COLUMNS)) {
+    const name = cleanPropertyName(wanted.name);
+    if (!name || !isPropertyType(wanted.type)) continue;
+    let column = byName.get(name.toLowerCase());
+    if (!column) {
+      if (byName.size >= MAX_COLUMNS) continue;
+      column = await repository.createColumn(userId, databaseId, { name, type: wanted.type, optionsJson: "[]", sortKey: sortKeyBetween(last, null) });
+      byName.set(name.toLowerCase(), column);
+    }
+    last = column.sortKey;
+    columns.push({ id: column.id, name: column.name, type: column.type, options: parseOptions(column.optionsJson) });
+  }
+
+  // Only pages directly inside the database take part.
+  const inside = new Set((await repository.listRows(userId, databaseId)).map((row) => row.id));
+  const rows = input.rows.filter((row) => inside.has(row.id));
+
+  // Choices named in the cells become options.
+  for (const column of columns) {
+    if (column.type !== "select" && column.type !== "multi_select") continue;
+    const before = column.options.length;
+    for (const row of rows) {
+      const raw = row.values[column.name];
+      for (const name of Array.isArray(raw) ? raw : [raw]) {
+        const clean = typeof name === "string" ? name.replace(/\s+/g, " ").trim().slice(0, 100) : "";
+        if (clean && column.options.length < 100 && !column.options.some((option) => option.name.toLowerCase() === clean.toLowerCase())) {
+          column.options.push(newOption(clean, OPTION_COLORS[column.options.length % OPTION_COLORS.length]));
+        }
+      }
+    }
+    if (column.options.length !== before) await repository.updateColumn(userId, column.id, { optionsJson: JSON.stringify(column.options) });
+  }
+
+  const stored: Array<{ noteId: string; propertyId: string; valueJson: string }> = [];
+  for (const row of rows) {
+    for (const column of columns) {
+      let raw = row.values[column.name];
+      if (column.type === "select" || column.type === "multi_select") {
+        const ids = (Array.isArray(raw) ? raw : [raw]).flatMap((name) => {
+          const found = typeof name === "string" ? column.options.find((option) => option.name.toLowerCase() === name.replace(/\s+/g, " ").trim().toLowerCase()) : undefined;
+          return found ? [found.id] : [];
+        });
+        raw = column.type === "select" ? ids[0] : ids;
+      }
+      const value = raw === undefined ? null : normalizeValue(column.type, raw, column.options);
+      if (value) stored.push({ noteId: row.id, propertyId: column.id, valueJson: serializeValue(value) });
+    }
+  }
+  await repository.replaceValues(rows.map((row) => row.id), columns.map((column) => column.id), stored);
+  return { columns: columns.length, rows: rows.length, values: stored.length };
 }
 
 /** A new select option with a fresh id, for creating one on the spot. */

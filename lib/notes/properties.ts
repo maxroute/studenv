@@ -75,6 +75,31 @@ export function parseOptions(input: unknown): PropertyOption[] {
   return options;
 }
 
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+
+/**
+ * A day written as "2026-12-07" or "December 7, 2026", and an optional end after
+ * an arrow or a dash ("December 7, 2026 → December 9, 2026"). Null for anything else.
+ */
+export function looseDay(text: string): { start: string; end?: string } | null {
+  const one = (part: string): string | null => {
+    const trimmed = part.trim();
+    if (isDay(trimmed.slice(0, 10)) && /^\d{4}-\d{2}-\d{2}(\b|T|\s|$)/.test(trimmed)) return trimmed.slice(0, 10);
+    const named = /^([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?:\s+\d{1,2}:\d{2}.*)?$/.exec(trimmed);
+    if (!named) return null;
+    const month = MONTHS.findIndex((name) => name.startsWith(named[1].toLowerCase()) && named[1].length >= 3);
+    if (month < 0) return null;
+    const day = `${named[3]}-${String(month + 1).padStart(2, "0")}-${named[2].padStart(2, "0")}`;
+    return isDay(day) ? day : null;
+  };
+  const [first, second] = text.split(/\s*(?:→|->|\u2013|\u2014)\s*/);
+  const start = one(first ?? "");
+  if (!start) return null;
+  const end = second ? one(second) : null;
+  if (second && !end) return null;
+  return end && end > start ? { start, end } : { start };
+}
+
 /** "2026-12-07": a real calendar day, nothing else. */
 function isDay(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -168,7 +193,7 @@ export function guessPropertyType(cells: readonly string[], isPageLink: (cell: s
   // Notion writes "No" for every unticked box, so a column of only "No" is a checkbox too.
   if (cells.every((cell) => YES.has(cell.trim().toLowerCase()) || NO.has(cell.trim().toLowerCase()))) return "checkbox";
   if (values.every((value) => /^-?\d+(\.\d+)?$/.test(value.replace(/,/g, "")))) return "number";
-  if (values.every((value) => isDay(value.slice(0, 10)))) return "date";
+  if (values.every((value) => looseDay(value) !== null)) return "date";
   if (values.every(isPageLink)) return "page";
   if (values.every((value) => /^https?:\/\/\S+$/i.test(value))) return "url";
   const parts = values.flatMap((value) => value.split(",").map((part) => part.trim()).filter(Boolean));
