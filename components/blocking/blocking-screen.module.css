@@ -34,3 +34,6 @@
 .start button:disabled { opacity: 0.55; cursor: default; }
 .start form { display: flex; gap: 8px; }
 .start input { width: 96px; border: 1px solid rgba(20, 16, 10, 0.4); border-radius: 8px; background: rgba(255, 255, 255, 0.35); padding: 0 10px; color: #14100a; font: inherit; font-size: 14px; }
+.chip button:disabled { opacity: 0.4; cursor: default; }
+.chip button:disabled:hover { color: var(--muted); }
+.names input:disabled { opacity: 0.5; }
