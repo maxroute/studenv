@@ -6,6 +6,7 @@ import { signOut } from "next-auth/react";
 import { LogOut, Settings, Trophy, User, ShieldOff } from "lucide-react";
 import { confirmSignOut } from "@/components/layout/confirm-sign-out";
 import { useUser } from "@/hooks/useUser";
+import { androidBlockingLink, isAndroidBrowser } from "@/lib/desktop/blocking";
 import { usePopup } from "./use-popup";
 
 export type ShellUser = {
@@ -59,9 +60,16 @@ export function AccountMenu({ user: initialUser, placement }: { user?: ShellUser
           <Link href="/dashboard/achievements" role="menuitem" onClick={() => setOpen(false)}>
             <Trophy size={15} aria-hidden="true" /> Achievements
           </Link>
-          <Link href="/dashboard/block" role="menuitem" onClick={() => setOpen(false)}>
-            <ShieldOff size={15} aria-hidden="true" /> Block distractions
-          </Link>
+          {isAndroidBrowser() ? (
+            // Straight to the app's own screen, instead of loading a page that only links to it.
+            <a href={androidBlockingLink(window.location.origin)} role="menuitem" onClick={() => setOpen(false)}>
+              <ShieldOff size={15} aria-hidden="true" /> Block distractions
+            </a>
+          ) : (
+            <Link href="/dashboard/block" role="menuitem" onClick={() => setOpen(false)}>
+              <ShieldOff size={15} aria-hidden="true" /> Block distractions
+            </Link>
+          )}
           <Link href="/settings" role="menuitem" onClick={() => setOpen(false)}>
             <Settings size={15} aria-hidden="true" /> Settings
           </Link>

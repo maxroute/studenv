@@ -212,6 +212,9 @@ public class BlockingActivity extends Activity {
 
     private void buildShorts(LinearLayout into) {
         toggle(into, "All the time", "Not only while a block lasts.", BlockStore.SHORTS_ALWAYS, false);
+        if (!store.active() && !store.on(BlockStore.SHORTS_ALWAYS)) {
+            text(into, "Off right now. Start a block above, or switch on All the time.", 13, AMBER, false);
+        }
         Set<String> seen = new TreeSet<>();
         Set<String> waiting = new TreeSet<>();
         Set<String> worked = store.list(BlockStore.LIST_SHORTS_SEEN);

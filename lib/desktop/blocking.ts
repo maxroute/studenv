@@ -30,5 +30,8 @@ declare global {
 
 /** True when this is the Android app's browser, which has its own blocking screen. */
 export const isAndroidBrowser = () => typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+/** Opens the Android app's blocking screen. Without the app, the page that explains it opens instead. */
+export const androidBlockingLink = (origin: string) =>
+  `intent://block#Intent;scheme=studenv;package=online.studenv.app;S.browser_fallback_url=${encodeURIComponent(`${origin}/dashboard/block`)};end`;
 /** True on an iPhone or iPad, where a web app can't block anything. */
 export const isAppleMobile = () => typeof navigator !== "undefined" && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));

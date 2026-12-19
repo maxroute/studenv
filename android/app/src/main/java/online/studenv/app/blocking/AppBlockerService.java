@@ -16,6 +16,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Browser;
 import android.view.Gravity;
@@ -47,6 +48,10 @@ import java.util.Set;
 public class AppBlockerService extends AccessibilityService {
     private static final long CARD_MS = 1500;
     private static final long LOOK_GAP_MS = 200;
+    /** How often to look anyway while a browser or a short-video app is open: not every change is reported. */
+    private static final long LOOK_ANYWAY_MS = 600;
+    /** The most parts of a screen to go through when looking for one without a name. */
+    private static final int MOST_PARTS = 800;
     private static final long RETRY_MS = 1000;
     /** Step out by now even if the card hasn't been drawn. */
     private static final long DRAW_LIMIT_MS = 500;
@@ -90,6 +95,7 @@ public class AppBlockerService extends AccessibilityService {
     private final Map<String, Long> leftAt = new HashMap<>();
 
     private final Runnable look = this::look;
+    private final Runnable lookAnyway = this::look;
     private final Runnable refresh = this::refresh;
 
     /** What was found on screen, and where. */
@@ -157,6 +163,7 @@ public class AppBlockerService extends AccessibilityService {
             lookSoon(0);
         } else {
             handler.removeCallbacks(look);
+            handler.removeCallbacks(lookAnyway);
             lookDue = false;
             hideCard();
             hidePause();
@@ -170,8 +177,11 @@ public class AppBlockerService extends AccessibilityService {
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 | (busy ? AccessibilityEvent.TYPE_WINDOWS_CHANGED : 0)
                 | (pages ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED : 0);
-        info.flags = (busy ? AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS : 0)
-                | (rules != null ? AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS : 0);
+        // Apps mark parts of their screens "not important", and Android then keeps quiet about
+        // them: without that flag, going from YouTube's Home to Shorts can pass unnoticed.
+        info.flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
         // No delay for apps opening; a little for pages, which change constantly.
         info.notificationTimeout = pages ? 50 : 0;
         setServiceInfo(info);
@@ -210,13 +220,15 @@ public class AppBlockerService extends AccessibilityService {
 
     private void look() {
         handler.removeCallbacks(look);
+        handler.removeCallbacks(lookAnyway);
         lookDue = false;
         if (store == null || !busy) return;
         if (blockOn && !store.active()) {
             refresh();
             return;
         }
-        Screen screen = onCallOrAlarm() ? new Screen() : read();
+        boolean handsOff = onCallOrAlarm();
+        Screen screen = handsOff ? new Screen() : read();
         Found found = screen.blocked;
         if (screen.pages != hearingPages) {
             listen(screen.pages);
@@ -231,6 +243,10 @@ public class AppBlockerService extends AccessibilityService {
             else leaveApp(found);
             lookSoon(RETRY_MS);
             return;
+        }
+        // With the screen off there is nothing to see; waking it is reported.
+        if (handsOff || (screen.pages && ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive())) {
+            handler.postDelayed(lookAnyway, handsOff ? 3 * LOOK_ANYWAY_MS : LOOK_ANYWAY_MS);
         }
         tries = 0;
         long shown = SystemClock.uptimeMillis() - cardSince;
@@ -367,6 +383,8 @@ public class AppBlockerService extends AccessibilityService {
 
     /** The apps on screen (full, split, floating or picture-in-picture), and the first blocked thing there. */
     private Screen read() {
+        // Never an old picture of the screen.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) clearCache();
         Screen screen = new Screen();
         for (AccessibilityWindowInfo window : getWindows()) {
             if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
@@ -428,7 +446,7 @@ public class AppBlockerService extends AccessibilityService {
         if (!app.equals(ShortVideos.FACEBOOK)) return false;
         ArrayDeque<AccessibilityNodeInfo> next = new ArrayDeque<>();
         next.add(root);
-        for (int seen = 0; seen < 400 && !next.isEmpty(); seen++) {
+        for (int seen = 0; seen < MOST_PARTS && !next.isEmpty(); seen++) {
             AccessibilityNodeInfo node = next.remove();
             node.getBoundsInScreen(part);
             if (node.isVisibleToUser()
@@ -451,7 +469,7 @@ public class AppBlockerService extends AccessibilityService {
         AccessibilityNodeInfo bar = null;
         List<AccessibilityNodeInfo> bars = named(root, app, Phone.BROWSERS.get(app));
         if (!bars.isEmpty()) bar = bars.get(0);
-        if (bar == null) bar = barByName(root, new int[] {400});
+        if (bar == null) bar = barByName(root, new int[] {MOST_PARTS});
         if (bar == null || bar.isFocused()) return null;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bar.isShowingHintText()) return null;
         CharSequence text = bar.getText() != null ? bar.getText() : bar.getContentDescription();
