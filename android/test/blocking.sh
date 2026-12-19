@@ -81,10 +81,10 @@ choose 25 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><str
 adb shell input keyevent KEYCODE_HOME
 adb shell monkey -p $TARGET -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
 # Pictures in a row, until one is the card: its near-black colour near all four corners and no status bar icons.
-card_seen() {
+card_seen() { # card_seen <name for the picture>
   for n in 01 02 03 04 05 06 07 08 09 10 11 12; do
     adb exec-out screencap > /tmp/shot.raw
-    python3 - /tmp/shot.raw <<'PY' && { adb exec-out screencap -p > "$SHOTS/card-app.png"; echo "NOTE  card seen in picture $n"; return 0; }
+    python3 - /tmp/shot.raw <<'PY' && { adb exec-out screencap -p > "$SHOTS/$1.png"; echo "NOTE  card seen in picture $n"; return 0; }
 import struct, sys
 raw = open(sys.argv[1], "rb").read()
 w, h = struct.unpack("<II", raw[:8])
@@ -95,7 +95,7 @@ PY
   done
   return 1
 }
-card_seen && pass "the Blocked card is shown" || fail "the Blocked card is shown"
+card_seen card-app && pass "the Blocked card is shown" || fail "the Blocked card is shown"
 # The card must be up before Android starts closing the app.
 adb logcat -d > /tmp/card.txt
 python3 - <<'PY' && pass "the card comes before the app closes" || fail "the card comes before the app closes"
@@ -173,7 +173,8 @@ if build_lookalike > /tmp/lookalike.log 2>&1; then
   choose 25 '<boolean name="shortsOn" value="true" />'
   open_look; sleep 5
   back_home && pass "the rest of the app stays open" || fail "the rest of the app stays open"
-  open_look --es page reels; sleep 1; adb exec-out screencap -p > "$SHOTS/card-reels.png"
+  open_look --es page reels
+  card_seen card-reels && pass "Reels get the Blocked card" || fail "Reels get the Blocked card"
   until_ok 10 back_home && pass "Reels close, the app doesn't" || fail "Reels close, the app doesn't"
   # Left with Reels showing, it opens at Reels again. Back alone would shut it out for good.
   open_look --es page reels --ez stubborn true
@@ -190,30 +191,23 @@ else
   fail "the lookalike app builds"; tail -20 /tmp/lookalike.log
 fi
 
-echo "--- Shorts and Reels: the real YouTube app, and the website"
-YT=com.google.android.youtube
-youtube() { adb shell am start -S -a android.intent.action.VIEW -p $YT -d "'https://www.youtube.com/$1'" > /dev/null; }
-# What YouTube really shows, read while nothing is blocked ("uiautomator" suspends the blocker).
-choose 0 ""
-parts() { adb shell "uiautomator dump /sdcard/s.xml > /dev/null 2>&1; cat /sdcard/s.xml; rm -f /sdcard/s.xml" > "$SHOTS/$1.xml"; adb exec-out screencap -p > "$SHOTS/$1.png"; }
-SHORT='resource-id="[^"]*:id/\(reel_recycler\|reel_player_page_container\|reel_watch_player\|reel_watch_fragment_root\)"'
-youtube "shorts/jNQXAC9IVRw"; sleep 12; parts youtube-short
-youtube "watch?v=jNQXAC9IVRw"; sleep 10; parts youtube-video
-echo "NOTE  YouTube $(adb shell dumpsys package $YT | grep -m1 -o 'versionName=.*'); parts of a Short: $(grep -o "$SHORT" "$SHOTS/youtube-short.xml" | sort -u | tr '\n' ' '); of a video: $(grep -o "$SHORT" "$SHOTS/youtube-video.xml" | sort -u | tr '\n' ' ')"
-choose 25 '<boolean name="shortsOn" value="true" />'
-seen_short() { adb shell cat /data/data/$APP/shared_prefs/blocking.xml | grep -A3 shortsSeen | grep -q "$YT"; }
-youtube "watch?v=jNQXAC9IVRw"; sleep 8
-in_front $YT && ! seen_short && pass "an ordinary YouTube video stays open" || fail "an ordinary YouTube video stays open"
-if grep -q "$SHORT" "$SHOTS/youtube-short.xml"; then
-  youtube "shorts/jNQXAC9IVRw"; until_ok 15 seen_short; sleep 3
-  seen_short && pass "a YouTube Short is closed" || fail "a YouTube Short is closed"
-  adb exec-out screencap -p > "$SHOTS/youtube-after.png"
+echo "--- Shorts and Reels: YouTube's website"
+# The YouTube app can't be tried: the one on this phone only says "Update your app".
+# A real Short. An ordinary video's id here would turn into a /watch page and prove nothing.
+SHORT=https://m.youtube.com/shorts/0pBIn6zz394
+choose 0 '<boolean name="shortsOn" value="true" />'
+browse "$SHORT"; until_ok 30 address_has "/shorts/"; sleep 4
+if in_front $BROWSER && address_has "/shorts/"; then
+  pass "a Short plays with no block"
+  adb shell input keyevent KEYCODE_HOME
+  choose 25 '<boolean name="shortsOn" value="true" />'
+  browse "$SHORT"
+  card_seen card-short && pass "a Short in the browser gets the Blocked card" || fail "a Short in the browser gets the Blocked card"
+  short_gone() { not_in_front $BROWSER || ! address | grep -q "/shorts/"; }
+  until_ok 15 short_gone && pass "and is left" || fail "and is left"
 else
-  echo "NOTE  this YouTube didn't show a Short here, so it wasn't tried; see youtube-short.png"
+  fail "a Short plays with no block"; echo "NOTE  at: $(address) | $(front)"
 fi
-browse "https://m.youtube.com/shorts/jNQXAC9IVRw"
-short_gone() { not_in_front $BROWSER || ! address | grep -q "/shorts/"; }
-sleep 3; until_ok 15 short_gone && pass "Shorts in the browser are left" || fail "Shorts in the browser are left"
 
 echo "--- Pause before opening"
 # band <r,g,b>: "x y" of the middle of a wide button of that colour, if there is one.
