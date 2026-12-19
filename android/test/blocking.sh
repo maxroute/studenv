@@ -76,7 +76,36 @@ echo "--- Apps"
 choose 25 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"
 adb shell input keyevent KEYCODE_HOME
 adb shell monkey -p $TARGET -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
-for n in 1 2 3 4; do adb exec-out screencap -p > "$SHOTS/card-app-$n.png"; done
+# Pictures in a row, until one is the card: its near-black colour near all four corners and no status bar icons.
+card_seen() {
+  for n in 01 02 03 04 05 06 07 08 09 10 11 12; do
+    adb exec-out screencap > /tmp/shot.raw
+    python3 - /tmp/shot.raw <<'PY' && { adb exec-out screencap -p > "$SHOTS/card-app.png"; echo "NOTE  card seen in picture $n"; return 0; }
+import struct, sys
+raw = open(sys.argv[1], "rb").read()
+w, h = struct.unpack("<II", raw[:8])
+head = len(raw) - w * h * 4
+dots = [(x, y) for x in (w // 8, w * 7 // 8) for y in (h // 5, h // 3, h * 2 // 3, h * 9 // 10)]
+sys.exit(0 if all(raw[head + (y * w + x) * 4:][:3] == bytes((12, 12, 11)) for x, y in dots) else 1)
+PY
+  done
+  return 1
+}
+card_seen && pass "the Blocked card is shown" || fail "the Blocked card is shown"
+# The card must be up before Android starts closing the app.
+adb logcat -d > /tmp/card.txt
+python3 - <<'PY' && pass "the card comes before the app closes" || fail "the card comes before the app closes"
+import re, sys
+lines = open("/tmp/card.txt", errors="replace").read().splitlines()
+def at(line):
+    h, m, s = line.split()[1].split(":"); return int(h) * 3600 + int(m) * 60 + float(s)
+shown = next((at(l) for l in lines if "Displayed com" in l and "deskclock" in l), None)
+card = next((at(l) for l in lines if re.search(r"Window\{\w+ u0 online\.studenv\.app\}: Setting back callback On", l)), None)
+close = next((at(l) for l in lines if "Transition requested" in l and "type = CLOSE" in l and shown and at(l) > shown - 1), None)
+print("NOTE  app shown %s, card opened %s, app closing %s" % (shown, card, close))
+# More than one screen frame (about 0.016 s), so there was time to draw it.
+sys.exit(0 if card and close and close - card > 0.02 else 1)
+PY
 until_ok 10 not_in_front $TARGET && pass "a blocked app is closed" || fail "a blocked app is closed"
 adb shell am start -a android.settings.SETTINGS > /dev/null; sleep 4
 in_front com.android.settings && pass "an app that isn't blocked stays open" || fail "an app that isn't blocked stays open"
@@ -145,8 +174,8 @@ echo "--- The screens"
 choose 0 "<boolean name=\"appsOn\" value=\"true\" /><boolean name=\"sitesOn\" value=\"true\" /><boolean name=\"notificationsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set><set name=\"sites\"><string>youtube.com/shorts</string></set><set name=\"words\"><string>cricket</string></set>"
 adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 4
 adb exec-out screencap -p > "$SHOTS/screen-1.png"
-adb shell input swipe 500 1500 500 500 400; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-2.png"
-adb shell input swipe 500 1500 500 300 400; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-3.png"
+adb shell input swipe 160 540 160 140 600; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-2.png"
+adb shell input swipe 160 540 160 100 300; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-3.png"
 
 echo "--- After the block"
 choose 0 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"

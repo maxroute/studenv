@@ -5,6 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -38,7 +39,9 @@ import java.util.Set;
 public class AppBlockerService extends AccessibilityService {
     private static final long CARD_MS = 1500;
     private static final long LOOK_GAP_MS = 200;
-    private static final long RETRY_MS = 800;
+    private static final long RETRY_MS = 1000;
+    /** Step out by now even if the card hasn't been drawn. */
+    private static final long DRAW_LIMIT_MS = 500;
 
     /** Null while the phone isn't running the service, whatever its settings say. */
     static AppBlockerService running;
@@ -110,6 +113,8 @@ public class AppBlockerService extends AccessibilityService {
                     | (sites ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED : 0);
             info.flags = (busy ? AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS : 0)
                     | (sites ? AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS : 0);
+            // No delay for apps opening; a little for pages, which change constantly.
+            info.notificationTimeout = sites ? 50 : 0;
             setServiceInfo(info);
         }
         tries = 0;
@@ -182,29 +187,33 @@ public class AppBlockerService extends AccessibilityService {
         }
         // Back returns to where the app was opened from; Home is for one that keeps coming back.
         // A small window that survives both stays covered until it is closed.
-        showCard(found.label + " is blocked", tries <= 2 ? null : bounds);
-        if (isPictureInPicture(found.window)) {
-            AccessibilityNodeInfo root = found.window.getRoot();
-            if (root != null) root.performAction(AccessibilityNodeInfo.ACTION_DISMISS);
-        } else if (tries <= 2) {
-            performGlobalAction(GLOBAL_ACTION_BACK);
-        } else if (!small || tries == 3) {
-            performGlobalAction(GLOBAL_ACTION_HOME);
-        }
+        int step = tries;
+        showCard(found.label + " is blocked", step <= 2 ? null : bounds, () -> {
+            if (isPictureInPicture(found.window)) {
+                AccessibilityNodeInfo root = found.window.getRoot();
+                if (root != null) root.performAction(AccessibilityNodeInfo.ACTION_DISMISS);
+            } else if (step <= 2) {
+                performGlobalAction(GLOBAL_ACTION_BACK);
+            } else if (!small || step == 3) {
+                performGlobalAction(GLOBAL_ACTION_HOME);
+            }
+        });
     }
 
     private void leaveSite(Found found) {
-        showCard(found.label, null);
-        if (tries == 1 && !found.app.equals(stuckBrowser)) {
-            // Usually lands on the page the link was on. If that closes the browser
-            // instead, the blocked page is still in its tab: remember that.
-            stuckBrowser = found.app;
-            performGlobalAction(GLOBAL_ACTION_BACK);
-        } else if (tries <= 2) {
-            openBlockedPage(found.app);
-        } else if (tries >= 4) {
-            performGlobalAction(GLOBAL_ACTION_HOME);
-        }
+        int step = tries;
+        showCard(found.label, null, () -> {
+            if (step == 1 && !found.app.equals(stuckBrowser)) {
+                // Usually lands on the page the link was on. If that closes the browser
+                // instead, the blocked page is still in its tab: remember that.
+                stuckBrowser = found.app;
+                performGlobalAction(GLOBAL_ACTION_BACK);
+            } else if (step <= 2) {
+                openBlockedPage(found.app);
+            } else if (step >= 4) {
+                performGlobalAction(GLOBAL_ACTION_HOME);
+            }
+        });
     }
 
     /** A plain Studenv page, so the browser stays usable instead of being closed again and again. */
@@ -321,12 +330,32 @@ public class AppBlockerService extends AccessibilityService {
         return all;
     }
 
-    private void showCard(String title, Rect bounds) {
-        if (card != null && (bounds == null ? cardBounds == null : bounds.equals(cardBounds))) return;
+    /**
+     * Covers the screen (or a small window), then runs "after". The card has to be
+     * drawn first: stepping out sooner shows the app closing, and the card late.
+     */
+    private void showCard(String title, Rect bounds, Runnable after) {
+        if (card != null && (bounds == null ? cardBounds == null : bounds.equals(cardBounds))) {
+            after.run();
+            return;
+        }
         long since = card != null ? cardSince : SystemClock.uptimeMillis();
         hideCard();
         long minutes = Math.max(1, (store.left() + 59_999) / 60_000);
-        TextView view = new TextView(this);
+        boolean[] done = {false};
+        Runnable once = () -> {
+            if (done[0] || !store.active()) return;
+            done[0] = true;
+            after.run();
+        };
+        TextView view = new TextView(this) {
+            @Override
+            protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                // One frame later, when this one has reached the screen.
+                if (!done[0]) postOnAnimation(() -> handler.post(once));
+            }
+        };
         view.setText(title + "\n" + minutes + (minutes == 1 ? " minute" : " minutes") + " left");
         view.setTextColor(Color.WHITE);
         view.setTextSize(bounds == null ? 22 : 14);
@@ -350,11 +379,13 @@ public class AppBlockerService extends AccessibilityService {
         try {
             ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(view, params);
         } catch (RuntimeException e) {
+            once.run();
             return;
         }
         card = view;
         cardSince = since;
         cardBounds = bounds;
+        handler.postDelayed(once, DRAW_LIMIT_MS);
     }
 
     private void hideCard() {
