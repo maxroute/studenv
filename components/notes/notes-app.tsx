@@ -34,6 +34,7 @@ import { ResourceEmbedView } from "./resource-embed";
 import { PdfPageBlockView } from "./pdf-page-block";
 import { CollectionsDialog, NoteChips, NoteTopline } from "./note-header";
 import { PageProperties } from "./page-properties";
+import { PageTable } from "./page-table";
 import { KeyboardToolbar } from "./keyboard-toolbar";
 import { useRanganStore } from "@/hooks/use-rangan-store";
 import { embedFromShelf, embedFromUrl, pickAndUpload, uploadIntoNote, type ShelfEntry } from "./resource-actions";
@@ -455,6 +456,7 @@ function NoteEditorView({ noteId, notes, onSaved, embedded = false }: { noteId: 
 
       {note && !readOnlyReason ? <NoteChips noteId={noteId} itemId={note.itemId} /> : null}
       {note && !readOnlyReason && !embedded ? <PageProperties noteId={noteId} /> : null}
+      {note && !readOnlyReason && !embedded ? <PageTable noteId={noteId} /> : null}
       {/* Mouse: a bubble on selection. Touch: one toolbar above the keyboard (the system's own
           selection bar takes the space a bubble would use). */}
       {editor && !readOnlyReason && !coarsePointer ? <NoteBubbleMenu editor={editor} onFlashcard={() => void makeFlashcard(editor, noteId)} onAskRangan={() => askRanganAbout(editor, title)} /> : null}
