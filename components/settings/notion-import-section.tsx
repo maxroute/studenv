@@ -57,6 +57,7 @@ type Source = { path: string; size: number; text: () => Promise<string> };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const isPage = (path: string) => /\.md$/i.test(path);
+const PROPERTY_BATCH = 150;
 const isTable = (path: string) => /\.csv$/i.test(path);
 const hidden = (path: string) => path.split("/").some((part) => part.startsWith(".") || part === "__MACOSX");
 
@@ -82,6 +83,23 @@ async function sendBatch(batch: ImportBatch) {
       await wait(status === 429 ? 20_000 : 2_000 * attempt);
     }
   }
+}
+
+/** Adds each imported database's columns and values as properties; false if any batch failed (the import itself stands). */
+async function applyProperties(databases: NotionPlan["properties"], imported: ReadonlySet<string>): Promise<boolean> {
+  let ok = true;
+  for (const database of databases) {
+    if (!imported.has(database.databaseId)) continue;
+    const rows = database.rows.filter((row) => imported.has(row.id));
+    for (let from = 0; from < rows.length; from += PROPERTY_BATCH) {
+      try {
+        await apiFetcher(`/api/notes/${database.databaseId}/properties/import`, { method: "POST", body: JSON.stringify({ columns: database.columns, rows: rows.slice(from, from + PROPERTY_BATCH) }) });
+      } catch {
+        ok = false;
+      }
+    }
+  }
+  return ok;
 }
 
 /** The files inside a zip, including Notion's "…-Part-1.zip" files inside it. */
@@ -148,6 +166,10 @@ export function NotionImportSection() {
       }
       pendingRef.current = null;
       const imported = pending.plan.pages.slice(0, pending.done);
+      // The pages exist now: each database's columns and cells become its properties.
+      if (!(await applyProperties(pending.plan.properties, new Set(imported.map((page) => page.id))))) {
+        toast.error("The pages were imported, but their property columns could not be added.");
+      }
       setProgress({
         state: "done",
         imported: pending.done,

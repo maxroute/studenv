@@ -25,6 +25,7 @@
 // level down, under the page title.
 
 import { generateBlockId } from "./block-ids";
+import { planDatabaseProperties, type ImportedProperties } from "./import-properties";
 import { markdownToNote } from "./markdown-to-note";
 import type { NoteDocEnvelope, NoteNode } from "./note-format";
 import {
@@ -63,6 +64,8 @@ export type NotionPlan = ImportPlan & {
   rowsWithoutPages: number;
   /** Top-level pages and databases imported (Shelf items used). */
   topLevel: number;
+  /** Each database's columns and its rows' values, applied as properties once the pages exist. */
+  properties: ImportedProperties[];
 };
 
 /** Columns a database page's table shows; every property stays on the row pages. */
@@ -672,11 +675,29 @@ export function planNotionImport(collectionName: string, files: readonly NotionF
     };
   });
 
+  // A database's columns become properties, its cells the rows' values.
+  const properties: ImportedProperties[] = [];
+  for (const database of order.filter((item) => item.kind === "database")) {
+    const [header = [], ...tableRows] = tables.get(database) ?? [];
+    const pagesOf = (cell: string): string[] =>
+      [...cell.matchAll(new RegExp(RELATION.source, "g"))].flatMap((found) => {
+        const target = resolveHref(index, database.dir, found[2]);
+        return target && target !== "file" && kept.has(target) ? [target.id] : [];
+      });
+    const rowPages = database.children
+      .filter((child) => rowPosition.has(child) && kept.has(child))
+      .map((child) => ({ id: child.id, cells: tableRows[rowPosition.get(child) ?? -1] ?? [] }));
+    if (rowPages.length === 0) continue;
+    const planned = planDatabaseProperties(database.id, header, rowPages, pagesOf);
+    if (planned.columns.length > 0) properties.push(planned);
+  }
+
   return {
     pages,
     collections: [collection],
     tooLarge,
     leftOut,
+    properties,
     databases: order.filter((item) => item.kind === "database").length,
     rowsWithoutPages: order.filter((item) => madeRows.has(item)).length,
     topLevel: keptTops.length,

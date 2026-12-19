@@ -189,6 +189,20 @@ describe("Notion import: databases", () => {
     assert.ok(mentions(tasks).some((attrs) => attrs?.label === "No page row"));
   });
 
+  it("keeps each database's columns and its rows' cells as properties", () => {
+    const result = plan();
+    const tasks = byTitle(result.pages, "Tasks");
+    const database = result.properties.find((entry) => entry.databaseId === tasks.id);
+    assert.ok(database, "the Tasks database has properties");
+    assert.equal(database.columns.some((column) => column.name === "Status"), true);
+    const read = byTitle(result.pages, "Read chapter 1");
+    const row = database.rows.find((entry) => entry.id === read.id);
+    assert.equal(row?.values.Status, "Done");
+    // Every row of the properties is a page made by this import.
+    const ids = new Set(result.pages.map((page) => page.id));
+    assert.ok(database.rows.every((entry) => ids.has(entry.id)));
+  });
+
   it("lists a row's properties at the top of its page", () => {
     const { pages } = plan();
     const row = byTitle(pages, "Read chapter 1");

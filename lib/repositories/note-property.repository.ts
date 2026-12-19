@@ -45,6 +45,14 @@ export function listValues(ownerId: string, noteIds: readonly string[], property
   });
 }
 
+/** Replaces these pages' values for these properties with the given ones, in one go. */
+export async function replaceValues(noteIds: readonly string[], propertyIds: readonly string[], values: ReadonlyArray<{ noteId: string; propertyId: string; valueJson: string }>) {
+  await prisma.$transaction([
+    prisma.notePropertyValue.deleteMany({ where: { noteId: { in: [...noteIds] }, propertyId: { in: [...propertyIds] } } }),
+    prisma.notePropertyValue.createMany({ data: [...values], skipDuplicates: true }),
+  ]);
+}
+
 export function putValue(noteId: string, propertyId: string, valueJson: string) {
   return prisma.notePropertyValue.upsert({
     where: { noteId_propertyId: { noteId, propertyId } },
