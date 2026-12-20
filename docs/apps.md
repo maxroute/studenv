@@ -79,6 +79,10 @@ start. Everything starts off, and choices stay on the phone.
   tap, so a session that starts by itself after a break isn't noticed.
 - **Kept running**: the phones above also get a "Blocking is on" notification
   (`BlockKeeper.java`) while something is blocked, and only then.
+- **Autostart on Xiaomi** is what lets the phone start Studenv again after it was
+  cleared. Its switch is in the Security app's own list, not on the app's page.
+  Without it the phone leaves blocking off; opening Studenv then starts it again
+  (`AppBlockerService.revive`).
 - **Pause before opening**: ten seconds, then a choice. Works without a block;
   coming back within two minutes doesn't pause again.
 - **Rules** are in `WebRules.java`: sites, whole words, an adult-site switch and a
@@ -184,6 +188,11 @@ its yellow circle.
 Fixed after the change: opening the Mac app without a connection could leave a
 black window. The offline screen now waits for the failed load to stop
 (compared once with and once without the fix, by the app's own screen capture).
+
+On Android the app plays the opening itself (`IntroView.java`, the same frames as
+`lib/client/intro.ts`) while the browser starts and fetches the page. It opens the
+page with `from=app`, and the website goes on from the frame where the app stopped.
+Change the motion in both places.
 
 The opening intro plays on the home page and in the signed-in app. The apps
 open at sign-in when signed out, so `components/intro/installed-app-intro.tsx`
