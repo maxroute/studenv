@@ -562,12 +562,29 @@ echo "--- Opening Studenv when nothing is running yet"
 choose 0 ""
 for task in $(adb shell dumpsys activity recents | grep -oE "#[0-9]+ type=standard A=[0-9]+:($APP|$BROWSER)" | grep -oE "^#[0-9]+" | tr -d '#' | sort -u); do adb shell am stack remove $task > /dev/null 2>&1; done
 adb shell input keyevent KEYCODE_HOME; adb shell "am kill $BROWSER; pidof $APP | xargs -r kill -9; pidof $BROWSER | xargs -r kill -9"; sleep 3
+# The emulator runs with animations off, and the app then rightly shows a still picture.
+adb shell settings put global animator_duration_scale 1; adb logcat -d >> "$SHOTS/blocking-logcat.txt"; adb logcat -c
 # Recorded by the phone itself, so that looking doesn't slow it down.
 adb shell screenrecord --time-limit 16 /sdcard/opening.mp4 & film=$!
 sleep 2; adb shell am start -n $APP/com.google.androidbrowserhelper.trusted.LauncherActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null
 wait $film; adb pull /sdcard/opening.mp4 "$SHOTS/opening.mp4" > /dev/null
 in_front $BROWSER && pass "the website opens after the animation" || { fail "the website opens after the animation"; front; }
 address_has "from(=|%3D)app" && pass "and knows that it was played" || { fail "and knows that it was played"; echo "NOTE  at: $(address)"; }
+adb logcat -d > /tmp/opening.txt
+python3 - <<'PY' && pass "the animation plays before the browser takes over" || fail "the animation plays before the browser takes over"
+import sys
+lines = open("/tmp/opening.txt", errors="replace").read().splitlines()
+def at(word, *also):
+    for l in lines:
+        if word in l and all(a in l for a in also):
+            h, m, s = l.split()[1].split(":"); return int(h) * 3600 + int(m) * 60 + float(s)
+tap = at("START u0", "cmp=online.studenv.app/"); shown = at("Displayed online.studenv.app/")
+browser = at("START u0", "com.android.chrome"); page = at("Displayed com.android.chrome")
+if None in (tap, shown, browser, page): print("NOTE ", tap, shown, browser, page); sys.exit(1)
+print("NOTE  after the tap: animation %.1f s, browser asked %.1f s, browser on screen %.1f s" % (shown - tap, browser - tap, page - tap))
+sys.exit(0 if 1.5 < browser - shown < 5 else 1)
+PY
+adb shell settings put global animator_duration_scale 0
 adb logcat -d | grep -E "START u0|Displayed (online|com.android.chrome)" | tail -8 | sed 's/^/NOTE  /' | cut -c1-220
 
 echo "--- After the block"
@@ -575,7 +592,7 @@ choose 0 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><stri
 adb shell monkey -p $TARGET -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 4
 in_front $TARGET && pass "the app opens again with no block" || fail "the app opens again with no block"
 
-adb logcat -d > "$SHOTS/blocking-logcat.txt"
+adb logcat -d >> "$SHOTS/blocking-logcat.txt"
 if grep -A3 "FATAL EXCEPTION" "$SHOTS/blocking-logcat.txt" | grep -q $APP; then
   fail "no crashes"; grep -A14 "FATAL EXCEPTION" "$SHOTS/blocking-logcat.txt" | head -40
 else pass "no crashes"; fi
