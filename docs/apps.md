@@ -72,7 +72,7 @@ start. Everything starts off, and choices stay on the phone.
   other apps" aren't asked for: Accessibility covers both.
 - **The blocked screen** says what was blocked and by whom. While a timed block runs
   it stays for five seconds, with "Open Studenv" and "Close"; the app behind has
-  been left by then. 
+  been left by then.
 - **Focus sessions**: the website opens `studenv://focus?until=…` when its timer is
   started or paused (`hooks/use-blocking-focus.ts`, `FocusLink.java`). "Also in focus
   sessions" then blocks for as long as it runs. Browsers pass it on only right after a

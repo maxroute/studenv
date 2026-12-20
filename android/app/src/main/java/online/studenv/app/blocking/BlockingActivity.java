@@ -489,14 +489,16 @@ public class BlockingActivity extends Activity {
         for (int i = 0; i < all.size(); i++) {
             SetupStep step = all.get(i);
             boolean done = step.done(this);
-            LinearLayout into = card();
-            text(into, done ? "\u2713 Done" : "Step " + (i + 1) + " of " + all.size(), 13, done ? SOFT : AMBER, true);
-            text(into, step.title, 18, done ? SOFT : Color.WHITE, true);
-            if (done) continue;
-            text(into, step.why, 13, SOFT, false);
-            // Only the next one can be tapped, so there is never a choice to make.
-            if (!next) continue;
+            // Only the next one is open, so there is never a choice to make and its button is on the screen.
+            if (done || !next) {
+                text(root, (done ? "\u2713  " : (i + 1) + ".  ") + step.title, 16, SOFT, false).setPadding(dp(16), dp(14), dp(16), 0);
+                continue;
+            }
             next = false;
+            LinearLayout into = card();
+            text(into, "Step " + (i + 1) + " of " + all.size(), 13, AMBER, true);
+            text(into, step.title, 18, Color.WHITE, true);
+            text(into, step.why, 13, SOFT, false);
             text(into, step.how, 15, Color.WHITE, false);
             LinearLayout row = new LinearLayout(this);
             row.addView(button("Allow", true, v -> allow(step)));
