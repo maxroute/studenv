@@ -100,6 +100,15 @@ final class BlockStore {
         if (left > 0 && on(WITH_FOCUS) && needsWatching()) start(left, true);
         else if (left <= 0 && ours) stop();
     }
+    /**
+     * A block that has run out makes place for the focus session that is still running, if that
+     * is to block too. One the person stopped has no end any more ("until" is 0) and stays stopped.
+     */
+    void handOver() {
+        long left = focusLeft();
+        if (left > 0 && on(WITH_FOCUS) && needsWatching() && prefs.getLong("until", 0L) > 0 && !active()) start(left, true);
+    }
+
     /** Milliseconds left of the website's focus session; never more than one can last. */
     long focusLeft() {
         long left = prefs.getLong("focusUntil", 0L) - System.currentTimeMillis();

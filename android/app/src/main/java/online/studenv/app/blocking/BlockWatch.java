@@ -35,6 +35,7 @@ public class BlockWatch extends BroadcastReceiver {
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         PendingIntent again = PendingIntent.getBroadcast(context, 0, new Intent(context, BlockWatch.class), PendingIntent.FLAG_IMMUTABLE);
         NotificationManager notes = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        store.handOver();
         long left = store.left();
         boolean block = left > 0;
         if (!block && !store.allDay()) {

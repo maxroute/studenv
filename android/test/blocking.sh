@@ -550,6 +550,26 @@ fi
 adb shell input keyevent KEYCODE_HOME; focus ""; launch; sleep 4
 in_front $TARGET && pass "the block ends when the session is paused" || fail "the block ends when the session is paused"
 
+echo "--- Blocking in focus sessions too, switched on during a block"
+saved() { adb shell cat /data/data/$APP/shared_prefs/blocking.xml | grep -q "name=\"$1\" value=\"true\""; }
+choose 25 "<set name=\"packages\"><string>$TARGET</string></set>"
+adb shell settings put secure enabled_accessibility_services none; until_ok 15 unbound
+adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; until_ok 10 in_front BlockingActivity; sleep 2
+adb shell input swipe 160 540 160 100 200; sleep 1
+until_ok 15 tap_text "Also in focus sessions"
+until_ok 5 saved withFocusOn && pass "it can be switched on during a block" || { fail "it can be switched on during a block"; }
+until_ok 15 tap_text "Also in focus sessions"; sleep 2
+saved withFocusOn && pass "and not off again until the block ends" || fail "and not off again until the block ends"
+choose 1 "<boolean name=\"withFocusOn\" value=\"true\" /><long name=\"focusUntil\" value=\"$(( ($(adb shell date +%s) + 600) * 1000 ))\" /><set name=\"packages\"><string>$TARGET</string></set>"
+adb shell input keyevent KEYCODE_HOME
+saved byFocus && fail "the block is the person's own at first"
+if until_ok 90 saved byFocus; then
+  launch; sleep 1
+  until_ok 10 not_in_front $TARGET && pass "a block that runs out leaves it to the focus session" || fail "a block that runs out leaves it to the focus session"
+else
+  fail "a block that runs out leaves it to the focus session"
+fi
+
 echo "--- A focus session in Studenv itself"
 choose 0 "<boolean name=\"withFocusOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"
 open_studenv; until_ok 60 studenv_at "signin"; sleep 5

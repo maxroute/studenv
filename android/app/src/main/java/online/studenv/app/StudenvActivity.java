@@ -55,8 +55,8 @@ public class StudenvActivity extends Activity {
     private static final int DEVICES = 2;
     static final int NOTIFICATIONS = 3;
     private static final long LOOK_MS = 120;
-    /** Once the page answers to touch, its data is waited for no longer than this. */
-    private static final long DATA_MS = 4000;
+    /** Once the page answers to touch, its data is waited for no longer than this: the page shows the rest of the wait itself. */
+    private static final long DATA_MS = 1500;
     private static final long FOCUS_MS = 3000;
     /** A page that is there but still doesn't answer to touch by now is loaded once more. */
     private static final long STUCK_MS = 12_000;

@@ -681,6 +681,8 @@ public class BlockingActivity extends Activity {
 
     private void switched(String key, boolean on) {
         store.set(key, on);
+        // A session that is running already counts from now on; the website only tells of it once.
+        if (on && key.equals(BlockStore.WITH_FOCUS)) store.focus(store.focusLeft());
         startAfter = 0;
         changed();
         if (!on) return;
@@ -751,7 +753,7 @@ public class BlockingActivity extends Activity {
         s.setChecked(store.on(key));
         // A block locks what is on; blocking more is always allowed.
         s.setEnabled(!store.active() || key.equals(BlockStore.WARN) || key.equals(BlockStore.HIDE)
-                || (!store.on(key) && (key.equals(BlockStore.SHORTS) || key.equals(BlockStore.ADULT))));
+                || (!store.on(key) && (key.equals(BlockStore.SHORTS) || key.equals(BlockStore.ADULT) || key.equals(BlockStore.WITH_FOCUS))));
         s.setContentDescription(title);
         int[][] states = {{android.R.attr.state_checked}, {}};
         s.setThumbTintList(new ColorStateList(states, new int[] {AMBER, Color.LTGRAY}));
