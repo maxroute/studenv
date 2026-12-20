@@ -60,6 +60,10 @@ public class StudenvActivity extends Activity {
     private static final long FOCUS_MS = 3000;
     /** A page that is there but still doesn't answer to touch by now is loaded once more. */
     private static final long STUCK_MS = 12_000;
+    /** Not a word from the website for this long: a request got lost on the way, as happens on a shaky Wi-Fi. It is asked again. */
+    private static final long SILENT_MS = 8000;
+    /** How far a page counts as loaded, in percent, while nothing of it has arrived yet. */
+    private static final int NOTHING_YET = 10;
     /** No page at all by now: the student is told, and can try again. */
     private static final long NOTHING_MS = 30_000;
 
@@ -97,6 +101,9 @@ public class StudenvActivity extends Activity {
     private long tryBegan = 0;
     private long shownSince = 0;
     private boolean triedAgain = false;
+    /** The address that is being opened, and when it was last asked for. */
+    private String wanted;
+    private long askedAt = 0;
 
     private View fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenOver;
@@ -189,7 +196,7 @@ public class StudenvActivity extends Activity {
         web.setWebChromeClient(new Window());
         web.setDownloadListener((address, agent, disposition, type, length) -> save(address, agent, disposition, type));
         screen.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        web.loadUrl(url);
+        ask(url);
         look();
         handler.post(focus);
     }
@@ -200,6 +207,12 @@ public class StudenvActivity extends Activity {
         } catch (PackageManager.NameNotFoundException e) {
             return "0";
         }
+    }
+
+    private void ask(String url) {
+        wanted = url;
+        askedAt = SystemClock.uptimeMillis();
+        web.loadUrl(url);
     }
 
     /** Starts looking whether the page can be used, for the page that is being loaded now. */
@@ -229,6 +242,7 @@ public class StudenvActivity extends Activity {
                     leave(0, 0, 0);
                 } else {
                     triedAgain = true;
+                    askedAt = now;
                     web.reload();
                     look();
                 }
@@ -236,6 +250,10 @@ public class StudenvActivity extends Activity {
                 Log.w(TAG, "no page");
                 web.stopLoading();
                 fail();
+            } else if (shownSince == 0 && now - askedAt > SILENT_MS && web.getProgress() <= NOTHING_YET) {
+                Log.w(TAG, "no answer; asking again");
+                web.stopLoading();
+                ask(wanted);
             }
         }
     };
@@ -301,6 +319,8 @@ public class StudenvActivity extends Activity {
         public void onPageCommitVisible(WebView view, String url) {
             tools.join();
             if (shownSince == 0) shownSince = SystemClock.uptimeMillis();
+            // Also for a page that comes after the app's own opening has gone.
+            view.evaluateJavascript(ONE_OPENING, null);
         }
 
         @Override
@@ -416,7 +436,7 @@ public class StudenvActivity extends Activity {
             load(url == null ? address(getIntent()) : url);
         } else {
             String now = web.getUrl();
-            web.loadUrl(url != null ? url : now != null && ours(Uri.parse(now)) ? now : address(getIntent()));
+            ask(url != null ? url : now != null && ours(Uri.parse(now)) ? now : address(getIntent()));
         }
     }
 

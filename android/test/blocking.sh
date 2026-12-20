@@ -668,12 +668,21 @@ for n in $(seq 1 12); do
 done
 echo "NOTE  slowest of 12 first openings: $slowest ms"
 [ $stuck = 0 ] && pass "a first opening always ends" || fail "a first opening always ends ($stuck of 12 didn't)"
+# Requests that get lost without a word, as on a shaky Wi-Fi: the phone still says it is connected.
+silence() { for t in iptables ip6tables; do for m in "udp --dport 53" "tcp --dport 53" "tcp --dport 853" "tcp --dport 443" "udp --dport 443"; do adb shell "$t -w $1 OUTPUT -p $m -j DROP"; done; done; }
+asked_again() { adb logcat -d | grep -q "Studenv *: no answer; asking again"; }
+adb shell input keyevent KEYCODE_HOME; adb shell "pidof $APP | xargs -r kill -9"; sleep 2; silence -I; adb logcat -c; open_studenv
+until_ok 20 asked_again && pass "a request that got lost is asked again" || fail "a request that got lost is asked again"
+silence -D
+until_ok 25 test_opened && until_ok 5 studenv_at "signin" && ! adb logcat -d | grep -q "Studenv *: no page" && pass "and Studenv opens by itself after that" || { fail "and Studenv opens by itself after that"; adb logcat -d -s Studenv; }
+adb logcat -d -s Studenv | grep "Studenv *:" | sed 's/^/NOTE  /' | cut -c1-120
 adb shell svc wifi disable; adb shell svc data disable; adb shell input keyevent KEYCODE_HOME; adb shell "pidof $APP | xargs -r kill -9"; sleep 2
 open_studenv; sleep 9; adb exec-out screencap -p > "$SHOTS/no-connection.png"
 adb shell svc wifi enable; adb shell svc data enable
 online() { adb shell ping -c 1 -W 2 8.8.8.8 > /dev/null 2>&1; }
 until_ok 40 online || sleep 10
 tap_text "Try again" > /dev/null; until_ok 40 studenv_at "signin" && pass "without a connection it says so, and can try again" || { fail "without a connection it says so, and can try again"; echo "NOTE  at: $(studenv_js location.href)"; }
+[ "$(studenv_js "document.getElementById('studenv-app')?1:0")" = 1 ] && pass "and the website's own opening stays away" || fail "and the website's own opening stays away"
 adb shell settings put global animator_duration_scale 0
 adb logcat -d | grep -E "START u0|Displayed (online|com.android.chrome)" | tail -4 | sed 's/^/NOTE  /' | cut -c1-220
 
