@@ -189,7 +189,7 @@ python3 -c '
 import http.server, time
 class Slow(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        time.sleep(0.6); self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(b"<title>Slow</title>Slow")
+        time.sleep(2.5 if "slow" in self.path else 0); self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write((b"<title>Slow</title>Slow" if "slow" in self.path else b"<title>Start</title>Start"))
 http.server.ThreadingHTTPServer(("127.0.0.1", 8097), Slow).serve_forever()' > /dev/null 2>&1 & slow_server=$!
 adb reverse tcp:8097 tcp:8097 > /dev/null
 new_tab() { address | grep -qE "^chrome(-native)?://(newtab|new-tab-page)"; }
@@ -203,7 +203,7 @@ if until_ok 20 new_tab; then
     adb shell input keyevent KEYCODE_ENTER
     card_seen "card-typed-$visit" && pass "the $visit visit is stopped" || fail "the $visit visit is stopped"
     # Every address on the way, so that a page opened in between can't be missed.
-    seen=""; end=$((SECONDS + 7))
+    seen=""; end=$((SECONDS + 9))
     while [ $SECONDS -lt $end ]; do seen="$seen $(address)"; sleep 0.3; done
     echo "NOTE  addresses: $(echo $seen | tr ' ' '\n' | uniq | tr '\n' ' ')"
     if in_front $BROWSER && new_tab && ! echo "$seen" | grep -qE "blocked.html|about:blank"; then pass "the $visit visit goes back to the new tab"
@@ -211,6 +211,16 @@ if until_ok 20 new_tab; then
   done
 else
   fail "a new tab opens"; echo "NOTE  at: $(address) | $(front)"
+fi
+# The same from an ordinary page, where the page before is a web page too.
+browse "http://127.0.0.1:8097/start"
+if until_ok 20 address_has "8097/start"; then
+  sleep 3; adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_L; sleep 1
+  adb shell input text "127.0.0.1:8097/slowpage"; sleep 1; adb shell input keyevent KEYCODE_ENTER
+  card_seen card-typed-page && pass "a slow site typed over a page is stopped" || fail "a slow site typed over a page is stopped"
+  sleep 8; in_front $BROWSER && address_has "8097/start" && pass "and goes back to that page" || { fail "and goes back to that page"; echo "NOTE  at: $(address) | $(front)"; }
+else
+  fail "the page to type over opens"; echo "NOTE  at: $(address) | $(front)"
 fi
 kill $slow_server
 
@@ -443,7 +453,7 @@ until_ok 15 tap_text "Allow"
 no_limits() { adb shell dumpsys deviceidle whitelist | grep -q "$APP"; }
 until_ok 10 no_limits && pass "step 4 lifts the battery limits" || fail "step 4 lifts the battery limits"
 until_ok 10 in_front BlockingActivity; sleep 2; adb exec-out screencap -p > "$SHOTS/steps-5.png"
-until_ok 10 tap_text "More options" && pass "then the list is done and closes" || fail "then the list is done and closes"
+until_ok 10 tap_text "For a while" && pass "then the list is done and closes" || fail "then the list is done and closes"
 until_ok 20 bound; sleep 2; open_look --es page reels
 until_ok 10 back_home && pass "and Reels are blocked after the steps" || fail "and Reels are blocked after the steps"
 adb shell dumpsys deviceidle whitelist -$APP > /dev/null

@@ -61,6 +61,10 @@ public class AppBlockerService extends AccessibilityService {
     /** The most parts of a screen to go through when looking for one without a name. */
     private static final int MOST_PARTS = 800;
     private static final long RETRY_MS = 1000;
+    /** How often to look whether a blocked page has opened, and for how long at least and at most. */
+    private static final long OPENING_MS = 300;
+    private static final long OPENING_LEAST_MS = 600;
+    private static final long OPENING_MOST_MS = 6000;
     /** After a tap, when the blocked thing is already on its way out. */
     private static final long SOON_MS = 250;
     private static final long WARM_MS = 30_000;
@@ -111,6 +115,11 @@ public class AppBlockerService extends AccessibilityService {
     private String stuckBrowser;
     /** The blocked page on screen now was met with Back, not found again in a browser we had left. */
     private boolean backFirst = true;
+    /** Waiting behind the card for that page to open: see hasOpened. */
+    private boolean opening = false;
+    private long openingSince = 0;
+    private String pageBefore;
+    private long nextLook = RETRY_MS;
     /** An app we left while it still showed a short video, so it will open there again. */
     private String stuckShorts;
 
@@ -270,10 +279,11 @@ public class AppBlockerService extends AccessibilityService {
         if (found != null) {
             hidePause();
             tries++;
+            nextLook = RETRY_MS;
             if (found.shortVideo) leaveShorts(found);
             else if (found.site) leaveSite(found);
             else leaveApp(found);
-            lookSoon(RETRY_MS);
+            lookSoon(nextLook);
             return;
         }
         // With the screen off there is nothing to see; waking it is reported.
@@ -396,15 +406,24 @@ public class AppBlockerService extends AccessibilityService {
 
     /** Back to the page the person came from. Only when Back can't do that is something else opened in its place. */
     private void leaveSite(Found found) {
-        if (tries == 1) backFirst = !found.app.equals(stuckBrowser);
-        // First only the card: a browser shows a typed address before its page has opened, and Back
-        // would then leave the page before it, or the browser. The next look is RETRY_MS later.
-        // Then two tries with Back: the first can land on a page that only leads on to the blocked one.
-        int step = backFirst ? tries - 3 : tries;
-        if (step == -2) {
-            showCard(found.label, found.always, null, () -> {});
-            return;
+        if (tries == 1) {
+            backFirst = !found.app.equals(stuckBrowser);
+            opening = backFirst;
+            openingSince = SystemClock.uptimeMillis();
+            pageBefore = page(found);
         }
+        if (opening) {
+            if (!hasOpened(found)) {
+                tries = 1;
+                nextLook = OPENING_MS;
+                showCard(found.label, found.always, null, () -> {});
+                return;
+            }
+            opening = false;
+            tries = 2;
+        }
+        // Two tries with Back: the first can land on a page that only leads on to the blocked one.
+        int step = backFirst ? tries - 3 : tries;
         showCard(found.label, found.always, null, () -> {
             if (step <= 0) {
                 // If this closes the browser, the blocked page is still in its tab: remember that.
@@ -419,6 +438,47 @@ public class AppBlockerService extends AccessibilityService {
                 performGlobalAction(GLOBAL_ACTION_HOME);
             }
         });
+    }
+
+    /**
+     * A browser shows a typed address while the page before it is still there. Back would
+     * then leave that page, or the browser, instead of the blocked one.
+     */
+    private boolean hasOpened(Found found) {
+        long waited = SystemClock.uptimeMillis() - openingSince;
+        if (waited < OPENING_LEAST_MS) return false;
+        if (waited >= OPENING_MOST_MS) return true;
+        String page = page(found);
+        if (!page.equals(pageBefore)) return true;
+        // Chrome and its relatives show no web page at all on a new tab.
+        if (page.isEmpty() && "url_bar".equals(Phone.BROWSERS.get(found.app))) return false;
+        AccessibilityNodeInfo root = found.window.getRoot();
+        return root == null || !loading(root, new int[] {MOST_PARTS});
+    }
+
+    /** The title of the web page on screen, only to notice that it has changed; "" when there is no page. */
+    private static String page(Found found) {
+        ArrayDeque<AccessibilityNodeInfo> next = new ArrayDeque<>();
+        AccessibilityNodeInfo root = found.window.getRoot();
+        if (root != null) next.add(root);
+        for (int seen = 0; seen < MOST_PARTS && !next.isEmpty(); seen++) {
+            AccessibilityNodeInfo node = next.remove();
+            if ("android.webkit.WebView".contentEquals(String.valueOf(node.getClassName()))) return "page " + node.getText();
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) next.add(child);
+            }
+        }
+        return "";
+    }
+
+    /** The browser's own progress bar is showing. Never goes into the page itself. */
+    private static boolean loading(AccessibilityNodeInfo node, int[] budget) {
+        if (node == null || --budget[0] < 0 || "android.webkit.WebView".contentEquals(String.valueOf(node.getClassName()))) return false;
+        String id = node.getViewIdResourceName();
+        if (id != null && id.contains("progress") && node.isVisibleToUser()) return true;
+        for (int i = 0; i < node.getChildCount(); i++) if (loading(node.getChild(i), budget)) return true;
+        return false;
     }
 
     /** Puts another page in front, so the browser stays usable instead of being closed again and again. */
