@@ -94,6 +94,8 @@ public class AppBlockerService extends AccessibilityService {
     private int tries = 0;
     /** A browser we left while its tab still showed a blocked page. */
     private String stuckBrowser;
+    /** The blocked page on screen now was met with Back, not found again in a browser we had left. */
+    private boolean backFirst = true;
     /** An app we left while it still showed a short video, so it will open there again. */
     private String stuckShorts;
 
@@ -262,6 +264,8 @@ public class AppBlockerService extends AccessibilityService {
         if (handsOff || (screen.pages && ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive())) {
             handler.postDelayed(lookAnyway, handsOff ? 3 * LOOK_ANYWAY_MS : LOOK_ANYWAY_MS);
         }
+        // Still on screen after stepping back, so Back worked. The address can't tell: a new tab has none.
+        if (tries > 0 && stuckBrowser != null && screen.apps.contains(stuckBrowser)) stuckBrowser = null;
         tries = 0;
         long shown = SystemClock.uptimeMillis() - cardSince;
         if (card != null && shown < CARD_MS) lookSoon(CARD_MS - shown);
@@ -366,32 +370,37 @@ public class AppBlockerService extends AccessibilityService {
         });
     }
 
+    /** Back to the page the person came from. Only when Back can't do that is something else opened in its place. */
     private void leaveSite(Found found) {
-        int step = tries;
+        if (tries == 1) backFirst = !found.app.equals(stuckBrowser);
+        // Two tries with Back: the first can land on a page that only leads on to the blocked one.
+        int step = backFirst ? tries - 2 : tries;
         showCard(found.label, found.always, null, () -> {
-            if (step == 1 && !found.app.equals(stuckBrowser)) {
-                // Usually lands on the page the link was on. If that closes the browser
-                // instead, the blocked page is still in its tab: remember that.
+            if (step <= 0) {
+                // If this closes the browser, the blocked page is still in its tab: remember that.
                 stuckBrowser = found.app;
                 performGlobalAction(GLOBAL_ACTION_BACK);
-            } else if (step <= 2) {
-                openBlockedPage(found.app);
-            } else if (step >= 4) {
+            } else if (step == 1) {
+                open(found.app, "about:blank");
+            } else if (step == 3) {
+                // A browser that doesn't take an empty page. This one has to load, so it comes last.
+                open(found.app, "https://" + WebRules.HOME + "/blocked.html");
+            } else if (step >= 5) {
                 performGlobalAction(GLOBAL_ACTION_HOME);
             }
         });
     }
 
-    /** A plain Studenv page, so the browser stays usable instead of being closed again and again. */
-    private void openBlockedPage(String browser) {
-        Intent page = new Intent(Intent.ACTION_VIEW, Uri.parse("https://" + WebRules.HOME + "/blocked.html"))
+    /** Puts another page in front, so the browser stays usable instead of being closed again and again. */
+    private void open(String browser, String address) {
+        Intent page = new Intent(Intent.ACTION_VIEW, Uri.parse(address))
                 .setPackage(browser)
                 .putExtra(Browser.EXTRA_APPLICATION_ID, getPackageName())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             startActivity(page);
         } catch (ActivityNotFoundException | SecurityException e) {
-            performGlobalAction(GLOBAL_ACTION_HOME);
+            // The next try opens something else, or goes Home.
         }
     }
 

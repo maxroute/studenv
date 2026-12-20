@@ -158,7 +158,7 @@ browse "https://www.iana.org/help/example-domains"; sleep 6
 address_has "iana.org/help" && pass "a never-blocked page opens" || fail "a never-blocked page opens"
 adb exec-out screencap -p > "$SHOTS/after-sites.png"
 
-echo "--- A blocked site that Back can't leave: our own page instead"
+echo "--- A blocked site that Back can't leave: an empty page instead"
 title() {
   curl -s -m 3 http://localhost:9222/json | python3 -c '
 import json, sys
@@ -175,14 +175,34 @@ adb shell input tap 160 400
 trapped() { title | grep -q "Trapped"; }
 until_ok 10 trapped || { fail "the page that resists Back is ready"; echo "NOTE  at: $(title)"; }
 choose 25 '<boolean name="sitesOn" value="true" /><set name="sites"><string>127.0.0.1</string></set>'
-own_page() { title | grep -q "Blocked by Studenv"; }
-if until_ok 30 own_page; then pass "our own page opens in place of a blocked one"
-elif title | grep -q "Security Checkpoint"; then echo "NOTE  the website is checking this computer, so its page can't be judged here"
-else fail "our own page opens in place of a blocked one"; fi
+empty_page() { [ "$(address)" = "about:blank" ]; }
+until_ok 30 empty_page && pass "an empty page opens in place of a blocked one" || fail "an empty page opens in place of a blocked one"
 sleep 2; in_front $BROWSER && pass "and the browser stays usable" || fail "and the browser stays usable"
 kill $trap_server
 echo "NOTE  then: $(title) | $(front)"
-adb exec-out screencap -p > "$SHOTS/own-page.png"
+adb exec-out screencap -p > "$SHOTS/empty-page.png"
+
+echo "--- A blocked site typed into a new tab: back to that tab, every time"
+choose 25 '<boolean name="sitesOn" value="true" /><set name="words"><string>iana</string></set>'
+new_tab() { address | grep -qE "^chrome(-native)?://(newtab|new-tab-page)"; }
+curl -s -m 5 -X PUT "http://localhost:9222/json/new?chrome://newtab/" > /dev/null
+if until_ok 20 new_tab; then
+  for visit in first second; do
+    sleep 2
+    adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_L; sleep 1
+    adb shell input text "www.iana.org/domains"; sleep 1
+    adb shell input keyevent KEYCODE_ENTER
+    card_seen "card-typed-$visit" && pass "the $visit visit is stopped" || fail "the $visit visit is stopped"
+    # Every address on the way, so that a page opened in between can't be missed.
+    seen=""; end=$((SECONDS + 7))
+    while [ $SECONDS -lt $end ]; do seen="$seen $(address)"; sleep 0.3; done
+    echo "NOTE  addresses: $(echo $seen | tr ' ' '\n' | uniq | tr '\n' ' ')"
+    if in_front $BROWSER && new_tab && ! echo "$seen" | grep -qE "blocked.html|about:blank"; then pass "the $visit visit goes back to the new tab"
+    else fail "the $visit visit goes back to the new tab"; echo "NOTE  at: $(address) | $(front)"; fi
+  done
+else
+  fail "a new tab opens"; echo "NOTE  at: $(address) | $(front)"
+fi
 
 echo "--- Shorts and Reels: an app with Instagram's screen names"
 build_lookalike() {
