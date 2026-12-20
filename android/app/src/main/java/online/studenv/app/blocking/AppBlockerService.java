@@ -2,7 +2,9 @@ package online.studenv.app.blocking;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.ActivityManager;
 import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -23,6 +25,10 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+import androidx.browser.customtabs.CustomTabsClient;
+import androidx.browser.customtabs.CustomTabsServiceConnection;
+import androidx.browser.customtabs.CustomTabsSession;
+import com.google.androidbrowserhelper.trusted.LauncherActivity;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -55,6 +61,9 @@ public class AppBlockerService extends AccessibilityService {
     /** The most parts of a screen to go through when looking for one without a name. */
     private static final int MOST_PARTS = 800;
     private static final long RETRY_MS = 1000;
+    /** After a tap, when the blocked thing is already on its way out. */
+    private static final long SOON_MS = 250;
+    private static final long WARM_MS = 30_000;
     /** Step out by now even if the card hasn't been drawn. */
     private static final long DRAW_LIMIT_MS = 500;
     /** Coming back to an app this soon doesn't pause it again. */
@@ -91,6 +100,8 @@ public class AppBlockerService extends AccessibilityService {
     private long cardFor = CARD_MS;
     /** What a tapped button does, once nothing blocked is left behind the card. */
     private Runnable tapped;
+    /** Held while the browser is kept ready; null otherwise. */
+    private CustomTabsServiceConnection warm;
     /** Bounds the card covers; null for the whole screen. */
     private Rect cardBounds;
 
@@ -275,9 +286,14 @@ public class AppBlockerService extends AccessibilityService {
         long rest = cardFor - (SystemClock.uptimeMillis() - cardSince);
         Runnable then = tapped;
         // Looks again on the way, so that a call is never kept waiting behind the card.
-        if (card != null && rest > 0 && then == null && !handsOff) lookSoon(Math.min(rest, LOOK_ANYWAY_MS));
-        else hideCard();
-        if (then != null && !handsOff) then.run();
+        if (then != null && !handsOff) {
+            tapped = null;
+            then.run();
+        } else if (card != null && rest > 0 && !handsOff) {
+            lookSoon(Math.min(rest, LOOK_ANYWAY_MS));
+        } else {
+            hideCard();
+        }
         pauseIfNeeded(screen.apps);
     }
 
@@ -608,7 +624,9 @@ public class AppBlockerService extends AccessibilityService {
         hideCard();
         // No time to give for what a switch blocks.
         long minutes = always ? 0 : (store.left() + 59_999) / 60_000;
-        boolean buttons = blockOn && bounds == null;
+        long focus = (store.focusLeft() + 59_999) / 60_000;
+        boolean buttons = (blockOn || focus > 0) && bounds == null;
+        if (buttons) warmUp();
         boolean[] done = {false};
         Runnable once = () -> {
             if (done[0] || !busy || (blockOn && !store.active())) return;
@@ -616,8 +634,8 @@ public class AppBlockerService extends AccessibilityService {
             after.run();
         };
         BlockedScreen view = new BlockedScreen(this, title,
-                minutes == 0 ? null : minutes + (minutes == 1 ? " minute" : " minutes") + " left", bounds != null, once,
-                opensInBlockedApp() ? null : () -> tap(this::openStudenv), buttons ? () -> tap(() -> {}) : null);
+                focus > 0 ? minutes(focus) + " left in your focus session" : minutes == 0 ? null : minutes(minutes) + " left", bounds != null, once,
+                opensInBlockedApp() ? null : () -> tap(this::openStudenv), buttons ? () -> tap(this::hideCard) : null);
         // Takes touches, so the app behind can't be used, but leaves the phone's own buttons and gestures alone.
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 bounds == null ? WindowManager.LayoutParams.MATCH_PARENT : bounds.width(),
@@ -649,13 +667,60 @@ public class AppBlockerService extends AccessibilityService {
     private void tap(Runnable then) {
         tapped = then;
         if (tries == 0) look();
+        else lookSoon(SOON_MS);
+    }
+
+    private static String minutes(long many) { return many + (many == 1 ? " minute" : " minutes"); }
+
+    /** Gets the browser Studenv runs in ready while the card is read, so that "Open Studenv" doesn't wait for it. */
+    private void warmUp() {
+        if (warm != null || opensInBlockedApp()) return;
+        String browser = CustomTabsClient.getPackageName(this, null);
+        if (browser == null) return;
+        CustomTabsServiceConnection connection = new CustomTabsServiceConnection() {
+            @Override
+            public void onCustomTabsServiceConnected(ComponentName name, CustomTabsClient client) {
+                client.warmup(0);
+                CustomTabsSession session = client.newSession(null);
+                if (session != null) session.mayLaunchUrl(studenv(), null, null);
+            }
+            @Override
+            public void onServiceDisconnected(ComponentName name) {}
+        };
+        try {
+            if (!CustomTabsClient.bindCustomTabsService(this, browser, connection)) return;
+        } catch (RuntimeException e) {
+            return;
+        }
+        warm = connection;
+        handler.postDelayed(this::coolDown, WARM_MS);
+    }
+
+    private void coolDown() {
+        if (warm == null) return;
+        unbindService(warm);
+        warm = null;
+    }
+
+    /** The page with the timer during a focus session, otherwise Home. */
+    private Uri studenv() {
+        return Uri.parse("https://" + WebRules.HOME + (store.focusLeft() > 0 ? "/dashboard/focus" : "/dashboard"));
     }
 
     private void openStudenv() {
-        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        if (open == null) return;
+        // The card stays a moment longer, so the Home screen doesn't flash by.
+        cardSince = SystemClock.uptimeMillis();
+        cardFor = LOOK_ANYWAY_MS;
+        lookSoon(LOOK_ANYWAY_MS);
         try {
-            startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            // Already open: back to it as it was, with nothing to load.
+            for (ActivityManager.AppTask task : ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getAppTasks()) {
+                Intent root = task.getTaskInfo().baseIntent;
+                if (root.getComponent() == null || !LauncherActivity.class.getName().equals(root.getComponent().getClassName())) continue;
+                task.moveToFront();
+                return;
+            }
+            startActivity(new Intent(Intent.ACTION_VIEW, studenv(), this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (RuntimeException e) {
             // The person can still open it from its icon.
         }
@@ -690,6 +755,7 @@ public class AppBlockerService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent intent) {
         handler.removeCallbacksAndMessages(null);
+        coolDown();
         hideCard();
         hidePause();
         if (running == this) running = null;

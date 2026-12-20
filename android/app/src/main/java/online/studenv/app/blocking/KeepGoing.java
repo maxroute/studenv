@@ -45,6 +45,7 @@ public class KeepGoing extends Application {
     /** Takes Studenv out of the recent apps, or puts it back, to match what is on now. */
     static void apply(Context context) {
         BlockStore store = new BlockStore(context);
+        BlockKeeper.match(context, store);
         boolean hide = store.on(BlockStore.HIDE) && store.wantsWatching();
         try {
             ActivityManager manager = (ActivityManager) context.getSystemService(ACTIVITY_SERVICE);

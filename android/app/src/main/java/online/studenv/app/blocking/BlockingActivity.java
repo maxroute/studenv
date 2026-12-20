@@ -211,6 +211,10 @@ public class BlockingActivity extends Activity {
             now.addView(row);
         }
 
+        if (!store.list(BlockStore.LIST_APPS).isEmpty() || store.blocksSites()) {
+            toggle(now, "Also in focus sessions", "Starts with your Studenv focus timer and ends with it.", BlockStore.WITH_FOCUS, false);
+        }
+
         root.addView(button("More options", false, v -> go(MORE)));
         root.addView(button("Something not blocked? Send a report", false, v -> sendReport()));
     }

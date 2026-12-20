@@ -23,6 +23,9 @@ final class BlockStore {
     /** Stay out of the recent apps while blocking is on. */
     static final String HIDE = "hideFromRecents";
 
+    /** A focus session on the website starts a block too. */
+    static final String WITH_FOCUS = "withFocusOn";
+
     static final String LIST_APPS = "packages";
     static final String LIST_PAUSED = "pausedPackages";
     static final String LIST_SITES = "sites";
@@ -74,10 +77,12 @@ final class BlockStore {
     }
 
     /** A block always has an end. */
-    void start(int minutes) {
-        long length = minutes * 60_000L;
+    void start(int minutes) { start(minutes * 60_000L, false); }
+
+    private void start(long length, boolean byFocus) {
         prefs.edit()
                 .putLong("length", length)
+                .putBoolean("byFocus", byFocus)
                 .putLong("until", System.currentTimeMillis() + length)
                 .putLong("runningEnd", SystemClock.elapsedRealtime() + length)
                 .putLong("phoneStart", phoneStart())
@@ -85,6 +90,21 @@ final class BlockStore {
                 .apply();
     }
     void stop() { prefs.edit().putLong("until", 0L).apply(); }
+
+    /** The website's focus session: how long it still runs, or 0 when it is paused or over. */
+    void focus(long left) {
+        prefs.edit().putLong("focusUntil", left > 0 ? System.currentTimeMillis() + left : 0).apply();
+        boolean ours = prefs.getBoolean("byFocus", false);
+        // A block the person started themselves is never changed from here.
+        if (active() && !ours) return;
+        if (left > 0 && on(WITH_FOCUS) && needsWatching()) start(left, true);
+        else if (left <= 0 && ours) stop();
+    }
+    /** Milliseconds left of the website's focus session; never more than one can last. */
+    long focusLeft() {
+        long left = prefs.getLong("focusUntil", 0L) - System.currentTimeMillis();
+        return left > 0 && left <= 4 * 60 * 60_000L ? left : 0;
+    }
 
     /** True the first time in each block, so a warning is never repeated. */
     boolean firstWarning() {

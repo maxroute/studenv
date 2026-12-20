@@ -72,7 +72,13 @@ start. Everything starts off, and choices stay on the phone.
   other apps" aren't asked for: Accessibility covers both.
 - **The blocked screen** says what was blocked and by whom. While a timed block runs
   it stays for five seconds, with "Open Studenv" and "Close"; the app behind has
-  been left by then. The app can't see the website's focus timer, only its own blocks.
+  been left by then. 
+- **Focus sessions**: the website opens `studenv://focus?until=…` when its timer is
+  started or paused (`hooks/use-blocking-focus.ts`, `FocusLink.java`). "Also in focus
+  sessions" then blocks for as long as it runs. Browsers pass it on only right after a
+  tap, so a session that starts by itself after a break isn't noticed.
+- **Kept running**: the phones above also get a "Blocking is on" notification
+  (`BlockKeeper.java`) while something is blocked, and only then.
 - **Pause before opening**: ten seconds, then a choice. Works without a block;
   coming back within two minutes doesn't pause again.
 - **Rules** are in `WebRules.java`: sites, whole words, an adult-site switch and a

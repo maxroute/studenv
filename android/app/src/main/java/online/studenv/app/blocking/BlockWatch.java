@@ -25,6 +25,7 @@ public class BlockWatch extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         look(context);
+        BlockKeeper.match(context, new BlockStore(context));
     }
 
     /** Checks now, and again later for as long as there is something to check. */

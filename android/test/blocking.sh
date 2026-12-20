@@ -467,6 +467,47 @@ adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 2
 adb shell input swipe 160 540 160 100 200; sleep 1
 until_ok 15 tap_text "More options"; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-more.png"
 
+echo "--- Phones that end apps: kept running, and back after being ended"
+keeper() { adb shell dumpsys activity services $APP/.blocking.BlockKeeper | grep -q "isForeground=true"; }
+choose 0 '<string name="maker">xiaomi</string><boolean name="shortsOn" value="true" />'
+adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null
+until_ok 10 keeper && pass "it keeps itself running while blocking is on" || fail "it keeps itself running while blocking is on"
+adb shell input keyevent KEYCODE_HOME; sleep 1
+before=$(adb shell pidof $APP); adb shell "pidof $APP | xargs -r kill -9"
+new_process() { local now; now=$(adb shell pidof $APP); [ -n "$now" ] && [ "$now" != "$before" ]; }
+until_ok 40 new_process && until_ok 20 bound && pass "it starts again after being ended" || fail "it starts again after being ended"
+sleep 2; open_look --es page reels
+until_ok 15 back_home && pass "and blocks again" || fail "and blocks again"
+choose 0 '<string name="maker">xiaomi</string>'
+no_keeper() { ! keeper; }
+until_ok 15 no_keeper && pass "with nothing on it isn't kept running" || fail "with nothing on it isn't kept running"
+
+echo "--- A focus session on the website"
+focus() { adb shell am start -a android.intent.action.VIEW -d "'studenv://focus$1'" > /dev/null; sleep 2; }
+until_time() { echo "?until=$(( ($(adb shell date +%s) + 600) * 1000 ))"; }
+choose 0 "<set name=\"packages\"><string>$TARGET</string></set>"
+focus "$(until_time)"; launch; sleep 4
+in_front $TARGET && pass "it blocks nothing unless that was switched on" || fail "it blocks nothing unless that was switched on"
+choose 0 "<boolean name=\"withFocusOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"
+adb shell input keyevent KEYCODE_HOME; focus "$(until_time)"
+# Studenv closed completely, so that this is the slow way in.
+task=$(adb shell dumpsys activity recents | grep -oE "#[0-9]+ type=standard A=[0-9]+:$APP" | head -1 | grep -oE "^#[0-9]+" | tr -d '#')
+[ -n "$task" ] && adb shell am stack remove $task > /dev/null 2>&1
+launch
+spot=""; for n in 1 2 3 4; do spot=$(band $NOT_NOW) && break; done
+if [ -n "$spot" ]; then
+  pass "with it on, the session blocks"
+  adb exec-out screencap -p > "$SHOTS/card-focus.png"; adb shell input tap $spot; tapped_at=$(date +%s%N)
+  until_ok 15 in_studenv && echo "NOTE  Studenv in front after $(( ($(date +%s%N) - tapped_at) / 1000000 )) ms"
+  timer_page() { address | grep -qE "/dashboard/focus|signin"; }
+  until_ok 30 timer_page && in_studenv && pass "Open Studenv goes to the timer" || { fail "Open Studenv goes to the timer"; echo "NOTE  at: $(address) | $(front)"; }
+  adb exec-out screencap -p > "$SHOTS/focus-opened.png"
+else
+  fail "with it on, the session blocks"
+fi
+adb shell input keyevent KEYCODE_HOME; focus ""; launch; sleep 4
+in_front $TARGET && pass "the block ends when the session is paused" || fail "the block ends when the session is paused"
+
 echo "--- Out of the recent apps while blocking is on"
 # Some phones end an app that is cleared from there. This one doesn't, so what is checked is that it can't be cleared.
 recents() { adb shell dumpsys activity recents | sed -n '/Visible recent tasks/,$p'; }

@@ -33,5 +33,7 @@ export const isAndroidBrowser = () => typeof navigator !== "undefined" && /Andro
 /** Opens the Android app's blocking screen. Without the app, the page that explains it opens instead. */
 export const androidBlockingLink = (origin: string) =>
   `intent://block#Intent;scheme=studenv;package=online.studenv.app;S.browser_fallback_url=${encodeURIComponent(`${origin}/dashboard/block`)};end`;
+/** Tells the Android app how long a focus session still runs, or that it is paused or over. Without the app nothing opens. */
+export const androidFocusLink = (until: number | null) => (until === null ? "studenv://focus" : `studenv://focus?until=${until}`);
 /** True on an iPhone or iPad, where a web app can't block anything. */
 export const isAppleMobile = () => typeof navigator !== "undefined" && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
