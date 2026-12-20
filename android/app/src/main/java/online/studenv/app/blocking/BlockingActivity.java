@@ -160,6 +160,8 @@ public class BlockingActivity extends Activity {
     private void changed() {
         if (AppBlockerService.running != null) AppBlockerService.running.refresh();
         BlockWatch.look(this);
+        KeepGoing.apply(this);
+        KeepGoing.apply(this);
         build();
     }
 
@@ -226,7 +228,7 @@ public class BlockingActivity extends Activity {
 
     /** The one thing that stops blocking from working right now, with a button that fixes it. */
     private void problems() {
-        boolean wanted = startAfter > 0 || store.allDay() || store.active() && store.needsWatching();
+        boolean wanted = startAfter > 0 || store.wantsWatching();
         if (wanted && !Phone.watchingAllowed(this)) {
             LinearLayout into = card();
             problem(into, "One step left: allow Studenv to block.", "Allow", v -> askAccessibility());
@@ -237,6 +239,16 @@ public class BlockingActivity extends Activity {
             }
         } else if (wanted && AppBlockerService.running == null && System.currentTimeMillis() - openedAt > 3000) {
             problem(card(), "Your phone stopped Studenv. Switch it off and on again to restart it.", "Open settings", v -> openAccessibility());
+        }
+        if (wanted && KeepGoing.hasAutostart()) {
+            Boolean starts = KeepGoing.autostart(this);
+            if (starts == null ? !store.on(BlockStore.AUTOSTART_SEEN) : !starts) {
+                problem(card(), "Your phone can stop blocking on its own. Switch on Autostart for Studenv to prevent it.", "Open", v -> {
+                    store.set(BlockStore.AUTOSTART_SEEN, true);
+                    // On these phones the switch is on the app's own page.
+                    appSettings();
+                });
+            }
         }
         if (store.on(BlockStore.NOTIFICATIONS) && !Phone.notificationsAllowed(this)) {
             problem(card(), "Allow Studenv to hold notifications.", "Allow",
@@ -319,6 +331,8 @@ public class BlockingActivity extends Activity {
             problem(warn, "Your phone isn't letting Studenv show notifications.", "Open settings", v -> appSettings());
         }
 
+        toggle(card(), "Hide from recent apps", "While blocking is on. Some phones stop blocking when Studenv is cleared from that list.", BlockStore.HIDE, false);
+
         Set<String> other = new TreeSet<>();
         for (String app : Phone.browsers(this)) if (!Phone.BROWSERS.containsKey(app)) other.add(label(app));
         if (!other.isEmpty()) {
@@ -364,7 +378,10 @@ public class BlockingActivity extends Activity {
                 .append(", Shorts ").append(store.on(BlockStore.SHORTS) ? "on" : "off")
                 .append(", websites ").append(store.blocksSites() ? "chosen" : "none")
                 .append(", allowed ").append(Phone.watchingAllowed(this) ? "yes" : "no")
-                .append(", watching ").append(AppBlockerService.running != null ? "yes" : "no");
+                .append(", watching ").append(AppBlockerService.running != null ? "yes" : "no")
+                .append(", hidden from recents ").append(store.on(BlockStore.HIDE) ? "yes" : "no");
+        if (KeepGoing.hasAutostart()) all.append(", autostart ").append(KeepGoing.autostart(this));
+        all.append(KeepGoing.endings(this));
         Set<String> apps = new TreeSet<>(ShortVideos.APPS.keySet());
         apps.addAll(Phone.BROWSERS.keySet());
         for (String app : apps) {
@@ -533,7 +550,7 @@ public class BlockingActivity extends Activity {
         Switch s = new Switch(this);
         s.setChecked(store.on(key));
         // A block locks what is on; blocking more is always allowed.
-        s.setEnabled(!store.active() || key.equals(BlockStore.WARN)
+        s.setEnabled(!store.active() || key.equals(BlockStore.WARN) || key.equals(BlockStore.HIDE)
                 || (!store.on(key) && (key.equals(BlockStore.SHORTS) || key.equals(BlockStore.ADULT))));
         s.setContentDescription(title);
         int[][] states = {{android.R.attr.state_checked}, {}};

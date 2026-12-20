@@ -140,6 +140,7 @@ public class AppBlockerService extends AccessibilityService {
     /** Takes in changed choices, and listens for no more than the current block needs. */
     void refresh() {
         handler.removeCallbacks(refresh);
+        KeepGoing.apply(this);
         long left = store.left();
         blockOn = left > 0;
         boolean sites = blockOn && store.blocksSites();

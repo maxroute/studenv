@@ -19,6 +19,11 @@ final class BlockStore {
     static final String TEXTS_THROUGH = "textsThrough";
     static final String WARN = "warnOn";
 
+    /** Stay out of the recent apps while blocking is on. */
+    static final String HIDE = "hideFromRecents";
+    /** The person has been to the phone's Autostart switch. */
+    static final String AUTOSTART_SEEN = "autostartSeen";
+
     static final String LIST_APPS = "packages";
     static final String LIST_PAUSED = "pausedPackages";
     static final String LIST_SITES = "sites";
@@ -33,7 +38,9 @@ final class BlockStore {
         prefs = context.getSharedPreferences("blocking", Context.MODE_PRIVATE);
     }
 
-    boolean on(String key) { return prefs.getBoolean(key, TEXTS_THROUGH.equals(key)); }
+    boolean on(String key) {
+        return prefs.getBoolean(key, TEXTS_THROUGH.equals(key) || (HIDE.equals(key) && KeepGoing.clearingEndsApps()));
+    }
     void set(String key, boolean on) { prefs.edit().putBoolean(key, on).apply(); }
 
     Set<String> list(String key) { return new HashSet<>(prefs.getStringSet(key, Collections.<String>emptySet())); }
@@ -48,6 +55,9 @@ final class BlockStore {
     boolean needsWatching() { return blocksApps() || blocksSites(); }
     /** What works from the moment its switch is on, with or without a block, and needs it too. */
     boolean allDay() { return pauses() || on(SHORTS) || on(ADULT); }
+
+    /** Something is on that only works while the phone lets Studenv watch. */
+    boolean wantsWatching() { return allDay() || (active() && needsWatching()); }
 
     boolean active() { return left() > 0; }
 

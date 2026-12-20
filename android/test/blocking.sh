@@ -418,6 +418,28 @@ adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 2
 adb shell input swipe 160 540 160 100 200; sleep 1
 until_ok 15 tap_text "More options"; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-more.png"
 
+echo "--- Out of the recent apps while blocking is on"
+# Some phones end an app that is cleared from there. This one doesn't, so what is checked is that it can't be cleared.
+recents() { adb shell dumpsys activity recents | sed -n '/Visible recent tasks/,$p'; }
+listed() { recents | grep -q "$APP"; }
+not_listed() { ! listed; }
+open_both() {
+  adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 6
+  [ "$1" = too ] && { adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 2; }
+  # An app in front always counts as listed.
+  adb shell am start -a android.settings.SETTINGS > /dev/null; sleep 1; adb shell input keyevent KEYCODE_HOME; sleep 1
+}
+choose 0 '<boolean name="hideFromRecents" value="true" />'
+open_both too; until_ok 5 listed && pass "Studenv is in the list with no block" || { fail "Studenv is in the list with no block"; recents | head -20; }
+choose 0 '<boolean name="hideFromRecents" value="true" /><boolean name="shortsOn" value="true" />'
+until_ok 10 not_listed && pass "it leaves the list when blocking starts" || { fail "it leaves the list when blocking starts"; recents | grep "$APP"; }
+open_both; not_listed && pass "and stays out when it is opened again" || { fail "and stays out when it is opened again"; recents | grep "$APP"; }
+open_both too; not_listed && pass "with the blocking screen too" || { fail "with the blocking screen too"; recents | grep "$APP"; }
+adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 4
+front | grep -qE "$APP|$BROWSER" && pass "its icon still opens it" || { fail "its icon still opens it"; front; }
+choose 0 '<boolean name="hideFromRecents" value="true" />'
+open_both too; until_ok 5 listed && pass "and it is back in the list afterwards" || fail "and it is back in the list afterwards"
+
 echo "--- After the block"
 choose 0 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"
 adb shell monkey -p $TARGET -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 4

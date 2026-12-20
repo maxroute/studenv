@@ -64,6 +64,10 @@ start. Everything starts off, and choices stay on the phone.
   updated. Facebook hides its names, so it works in English only.
 - **"Something not blocked?"** shares a short report: the phone, what is on, and what
   the last look at each app came to. No addresses and nothing the person chose.
+- **Phones that end cleared apps** (Xiaomi, Oppo, Vivo and others, listed in
+  `KeepGoing.java`): clearing Studenv from the recent apps ends blocking too, while
+  its permission still shows as on. There it stays out of that list while blocking
+  is on ("Hide from recent apps"), and Xiaomi phones are sent once to Autostart.
 - **Pause before opening**: ten seconds, then a choice. Works without a block;
   coming back within two minutes doesn't pause again.
 - **Rules** are in `WebRules.java`: sites, whole words, an adult-site switch and a
