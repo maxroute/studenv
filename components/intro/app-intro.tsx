@@ -164,8 +164,8 @@ function Intro({ ready, fromHold, onDone }: { ready: boolean; fromHold: boolean;
           ))}
         </div>
         <span className={`${styles.label} ${styles.motto}`}>Learning leaves traces.</span>
-        <span ref={counter} className={`${styles.label} ${styles.counter}`}>000</span>
-        <div ref={bar} className={styles.bar} />
+        <span ref={counter} className={`${styles.label} ${styles.counter}`}>{fromHold ? "099" : "000"}</span>
+        <div ref={bar} className={styles.bar} style={fromHold ? { width: "99%" } : undefined} />
       </div>
       {/* The loaders' mark, drawing and turning as it does there. The yellow screen is its disc. */}
       <div ref={mark} className={styles.mark}>
