@@ -8,7 +8,7 @@ a new install.
 |---|---|---|
 | Mac | Electron app in `desktop/`, as a `.dmg` | `npm run package:mac` in `desktop/`, or the **Build apps** workflow |
 | Windows | The same app, as a setup `.exe` | **Build apps** workflow |
-| Android | `.apk` in `android/` that uses the phone's Chrome | **Build apps** workflow |
+| Android | `.apk` in `android/` that shows the website in its own window | **Build apps** workflow |
 | iPhone, iPad | Installed from the browser; no app file | The website itself |
 
 ## Install guide (for users)
@@ -22,8 +22,8 @@ GitHub Release is public.
 2. If asked, allow your browser or file app to install apps, then tap **Install**.
 3. If Play Protect warns about an unknown developer, choose **More details → Install anyway**.
 
-You need an up-to-date Chrome. Alternative with no `.apk`: open the site in
-Chrome, then **⋮ → Add to Home screen → Install**.
+Sign in once; the app keeps its own sign-in, apart from Chrome's. Alternative with
+no `.apk`: open the site in Chrome, then **⋮ → Add to Home screen → Install**.
 
 ### iPhone and iPad
 1. Open https://studenv-online.vercel.app in **Safari**.
@@ -46,6 +46,22 @@ This is needed once per installed version. macOS 13 or later.
 2. If you see **Windows protected your PC**, click **More info → Run anyway**.
 
 Some PCs with Smart App Control block unsigned apps completely.
+
+### The Android app's window
+`StudenvActivity.java` shows the website in Android's own web view. No browser has to
+start, so there is no blank screen, address bar or "Running in Chrome" message, and
+blocking Chrome doesn't touch Studenv.
+
+- **Opening**: `IntroView.java` draws the opening from the tap on. It folds into the
+  page's logo once the page answers to touch and its data is in (4 seconds at most for
+  the data). The website leaves its own opening out when it sees `StudenvApp/` in the
+  browser name (`lib/client/installed-app.ts`).
+- **Opening again**: Back from the first page puts Studenv aside without closing it.
+- **From the website to the phone**: files, microphone and camera, full screen,
+  downloads; notifications and reading aloud go through `PageTools.java`, which answers
+  only to Studenv's own page.
+- **Other websites** open in their own app or in a browser tab on top.
+- **Focus sessions**: the app reads the page's timer itself.
 
 ### Android blocking
 Set up in the app's own screen (**Block distractions**), never asked for at first
@@ -73,10 +89,13 @@ start. Everything starts off, and choices stay on the phone.
 - **The blocked screen** says what was blocked and by whom. While a timed block runs
   it stays for five seconds, with "Open Studenv" and "Close"; the app behind has
   been left by then.
-- **Focus sessions**: the website opens `studenv://focus?until=…` when its timer is
-  started or paused (`hooks/use-blocking-focus.ts`, `FocusLink.java`). "Also in focus
-  sessions" then blocks for as long as it runs. Browsers pass it on only right after a
-  tap, so a session that starts by itself after a break isn't noticed.
+- **Focus sessions**: "Also in focus sessions" blocks for as long as the timer runs. The
+  app reads the timer from its own page; when Studenv is open in Chrome instead, the
+  website opens `studenv://focus?until=…` right after a tap (`FocusLink.java`). During a
+  session the blocked screen leads to the timer, whether or not that switch is on.
+- **Grey switch on Android 13 and later**: phones hold back this permission for apps
+  installed from a file. After one try, the setup screen shows the way: app info, the
+  menu at the top right, "Allow restricted settings".
 - **Kept running**: the phones above also get a "Blocking is on" notification
   (`BlockKeeper.java`) while something is blocked, and only then.
 - **Autostart on Xiaomi** is what lets the phone start Studenv again after it was
@@ -91,8 +110,7 @@ start. Everything starts off, and choices stay on the phone.
   StevenBlack/hosts (porn only, MIT, 18 December 2026). It updates only with the app.
 - **Real test**: `android/test/blocking.sh` runs on the build's emulator, with a
   stand-in for Instagram (`android/test/lookalike`) that is never shipped.
-- **Limits**: Studenv opens inside the phone's browser, so blocking or pausing that
-  browser affects Studenv too; pages opened inside other apps aren't checked; bank apps may refuse to
+- **Limits**: pages opened inside other apps aren't checked; bank apps may refuse to
   open while the permission is on; held notifications return when the block was due to
   end, even if it is stopped early; the first seconds after a restart aren't covered.
 

@@ -32,6 +32,9 @@ export function DashboardNavigationProvider({
     setPendingHref(null);
   }, [pathname]);
 
+  /** The change of screen that is about to start, after the outline has been drawn. */
+  const due = React.useRef(0);
+
   const beginNavigation = React.useCallback(
     (href: string) => {
       if (href !== pathname) {
@@ -51,7 +54,8 @@ export function DashboardNavigationProvider({
     (href: string) => {
       router.prefetch(href);
       flushSync(() => setPendingHref(href.split("?")[0] === pathname ? null : href));
-      window.requestAnimationFrame(() => router.push(href));
+      window.cancelAnimationFrame(due.current);
+      due.current = window.requestAnimationFrame(() => router.push(href));
     },
     [pathname, router],
   );
@@ -62,6 +66,7 @@ export function DashboardNavigationProvider({
       if (pathname === href) {
         // Tapped the screen that is still open, while another was on its way: that one is
         // called off, and its outline has to go too, or it would stay for good.
+        window.cancelAnimationFrame(due.current);
         setPendingHref(null);
         return;
       }
