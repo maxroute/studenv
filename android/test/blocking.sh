@@ -183,14 +183,23 @@ echo "NOTE  then: $(title) | $(front)"
 adb exec-out screencap -p > "$SHOTS/empty-page.png"
 
 echo "--- A blocked site typed into a new tab: back to that tab, every time"
-choose 25 '<boolean name="sitesOn" value="true" /><set name="words"><string>iana</string></set>'
+choose 25 '<boolean name="sitesOn" value="true" /><set name="words"><string>iana</string><string>slowpage</string></set>'
+# A page that takes its time: Chrome shows the address while the tab is still on the page before.
+python3 -c '
+import http.server, time
+class Slow(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        time.sleep(0.6); self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(b"<title>Slow</title>Slow")
+http.server.ThreadingHTTPServer(("127.0.0.1", 8097), Slow).serve_forever()' > /dev/null 2>&1 & slow_server=$!
+adb reverse tcp:8097 tcp:8097 > /dev/null
 new_tab() { address | grep -qE "^chrome(-native)?://(newtab|new-tab-page)"; }
 curl -s -m 5 -X PUT "http://localhost:9222/json/new?chrome://newtab/" > /dev/null
 if until_ok 20 new_tab; then
-  for visit in first second; do
+  for visit in first second slow; do
+    to=www.iana.org/domains; [ $visit = slow ] && to=127.0.0.1:8097/slowpage
     sleep 2
     adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_L; sleep 1
-    adb shell input text "www.iana.org/domains"; sleep 1
+    adb shell input text "$to"; sleep 1
     adb shell input keyevent KEYCODE_ENTER
     card_seen "card-typed-$visit" && pass "the $visit visit is stopped" || fail "the $visit visit is stopped"
     # Every address on the way, so that a page opened in between can't be missed.
@@ -203,6 +212,7 @@ if until_ok 20 new_tab; then
 else
   fail "a new tab opens"; echo "NOTE  at: $(address) | $(front)"
 fi
+kill $slow_server
 
 echo "--- Shorts and Reels: an app with Instagram's screen names"
 build_lookalike() {
@@ -425,7 +435,7 @@ listed() { recents | grep -q "$APP"; }
 not_listed() { ! listed; }
 open_both() {
   adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 6
-  [ "$1" = too ] && { adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 2; }
+  [ "${1:-}" = too ] && { adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 2; }
   # An app in front always counts as listed.
   adb shell am start -a android.settings.SETTINGS > /dev/null; sleep 1; adb shell input keyevent KEYCODE_HOME; sleep 1
 }

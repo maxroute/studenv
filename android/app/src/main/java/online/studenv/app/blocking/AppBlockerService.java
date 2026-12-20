@@ -374,8 +374,14 @@ public class AppBlockerService extends AccessibilityService {
     /** Back to the page the person came from. Only when Back can't do that is something else opened in its place. */
     private void leaveSite(Found found) {
         if (tries == 1) backFirst = !found.app.equals(stuckBrowser);
-        // Two tries with Back: the first can land on a page that only leads on to the blocked one.
-        int step = backFirst ? tries - 2 : tries;
+        // First only the card: a browser shows a typed address before its page has opened, and Back
+        // would then leave the page before it, or the browser. The next look is RETRY_MS later.
+        // Then two tries with Back: the first can land on a page that only leads on to the blocked one.
+        int step = backFirst ? tries - 3 : tries;
+        if (step == -2) {
+            showCard(found.label, found.always, null, () -> {});
+            return;
+        }
         showCard(found.label, found.always, null, () -> {
             if (step <= 0) {
                 // If this closes the browser, the blocked page is still in its tab: remember that.
