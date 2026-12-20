@@ -499,8 +499,10 @@ if [ -n "$spot" ]; then
   pass "with it on, the session blocks"
   adb exec-out screencap -p > "$SHOTS/card-focus.png"; adb shell input tap $spot; tapped_at=$(date +%s%N)
   until_ok 15 in_studenv && echo "NOTE  Studenv in front after $(( ($(date +%s%N) - tapped_at) / 1000000 )) ms"
-  timer_page() { address | grep -qE "/dashboard/focus|signin"; }
-  until_ok 30 timer_page && in_studenv && pass "Open Studenv goes to the timer" || { fail "Open Studenv goes to the timer"; echo "NOTE  at: $(address) | $(front)"; }
+  # Signed out here, so the sign-in page has to lead on to the timer. Close is the only wide button of its colour.
+  timer_page() { address | grep -qE "/dashboard/focus|dashboard%2Ffocus"; }
+  card_gone() { ! can_open; }
+  until_ok 5 card_gone && sleep 3 && card_gone && until_ok 30 timer_page && in_studenv && pass "Open Studenv goes to the timer" || { fail "Open Studenv goes to the timer"; echo "NOTE  at: $(address) | $(front)"; }
   adb exec-out screencap -p > "$SHOTS/focus-opened.png"
 else
   fail "with it on, the session blocks"
