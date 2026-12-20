@@ -134,9 +134,10 @@ public class StudenvActivity extends Activity {
         if (isTaskRoot()) return false;
         Intent intent = getIntent();
         if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null && (intent.getFlags() & Intent.FLAG_ACTIVITY_CLEAR_TOP) == 0) {
+            // Closed first: over the blocking screen, the link would otherwise come back to this very copy and go with it.
+            finish();
             startActivity(new Intent(Intent.ACTION_VIEW, intent.getData(), this, StudenvActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-            finish();
             return true;
         }
         return false;

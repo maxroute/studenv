@@ -83,7 +83,9 @@ start. Everything starts off, and choices stay on the phone.
 - **Phones that end apps** (Xiaomi, Oppo, Vivo and others, listed in `KeepGoing.java`):
   clearing Studenv from the recent apps ends blocking too, while its permission still
   shows as on. There it stays out of that list while blocking is on ("Hide from recent
-  apps"), and setting up is a short list (`SetupStep.java`): no battery limits, and on
+  apps"), and setting up is a short list (`SetupStep. Not on a
+  Xiaomi phone with Autostart on, which keeps blocking going by itself: Android throws away the
+  window of a hidden app when another one opens, so every return would be a full opening.java`): no battery limits, and on
   Xiaomi also Autostart and pop-ups from the background. Usage access and "display over
   other apps" aren't asked for: Accessibility covers both.
 - **The blocked screen** says what was blocked and by whom. While a timed block runs

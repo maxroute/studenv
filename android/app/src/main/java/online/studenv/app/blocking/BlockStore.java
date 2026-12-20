@@ -41,7 +41,7 @@ final class BlockStore {
     }
 
     boolean on(String key) {
-        return prefs.getBoolean(key, TEXTS_THROUGH.equals(key) || (HIDE.equals(key) && KeepGoing.endsApps(this)));
+        return prefs.getBoolean(key, TEXTS_THROUGH.equals(key) || (HIDE.equals(key) && KeepGoing.hides(context, this)));
     }
     /** Who made this phone. Only the test on the emulator ever saves another answer. */
     String maker() { return prefs.getString("maker", Build.MANUFACTURER).toLowerCase(Locale.ROOT); }

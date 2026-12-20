@@ -40,6 +40,15 @@ public class KeepGoing extends Application {
     /** Whether this phone's maker is known for ending cleared apps. */
     static boolean endsApps(BlockStore store) { return MAKERS.contains(store.maker()); }
 
+    /**
+     * Whether Studenv is better kept out of the recent apps here. It has a price: Android throws away
+     * the window of an app outside that list as soon as another one opens, so every return starts
+     * from nothing. A phone that says it may start Studenv again (Xiaomi's Autostart) doesn't need it.
+     */
+    static boolean hides(Context context, BlockStore store) {
+        return endsApps(store) && !(xiaomi(store) && Boolean.TRUE.equals(SetupStep.AUTOSTART.allowed(context)));
+    }
+
     static boolean xiaomi(BlockStore store) { return Arrays.asList("xiaomi", "redmi", "poco").contains(store.maker()); }
 
     /** Takes Studenv out of the recent apps, or puts it back, to match what is on now. */

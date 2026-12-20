@@ -594,6 +594,19 @@ until_ok 10 in_front BlockingActivity && pass "Block distractions opens the app'
 adb shell input keyevent KEYCODE_BACK
 until_ok 10 in_studenv && pass "and Back returns to the page" || fail "and Back returns to the page"
 
+adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; until_ok 10 in_front BlockingActivity
+adb shell am start -n $APP/com.google.androidbrowserhelper.trusted.LauncherActivity -a android.intent.action.VIEW -d https://studenv-online.vercel.app/dashboard/achievements > /dev/null
+until_ok 20 studenv_at "achievements" && in_studenv && pass "a link opens over the blocking screen too" || { fail "a link opens over the blocking screen too"; echo "NOTE  at: $(studenv_js location.href) | $(front)"; }
+
+echo "--- Coming back to Studenv while blocking is on"
+choose 0 '<string name="maker">xiaomi</string><boolean name="hideFromRecents" value="false" /><boolean name="shortsOn" value="true" />'
+adb shell input keyevent KEYCODE_HOME; open_studenv; until_ok 60 studenv_at "signin"; until_ok 15 in_studenv
+studenv_js "window.stillHere=1" > /dev/null
+adb shell input keyevent KEYCODE_HOME; adb shell am start -a android.settings.SETTINGS > /dev/null; until_ok 10 in_front com.android.settings
+# Android throws away the windows of hidden apps a few seconds after another app has opened.
+sleep 8; adb shell input keyevent KEYCODE_HOME; open_studenv; until_ok 10 in_studenv
+[ "$(studenv_js window.stillHere)" = 1 ] && pass "it is as it was left, with no opening" || fail "it is as it was left, with no opening"
+
 echo "--- Studenv with the phone's browser blocked"
 choose 25 "<set name=\"packages\"><string>$BROWSER</string></set>"
 adb shell input keyevent KEYCODE_HOME; open_studenv; until_ok 60 studenv_at "signin"; sleep 4
