@@ -23,6 +23,15 @@ import json, sys
 try: print(next(t["url"] for t in json.load(sys.stdin) if t.get("type") == "page"))
 except Exception: pass'
 }
+# Studenv's own page: studenv_js <script>.
+studenv_js() {
+  local pid; pid=$(adb shell pidof $APP); [ -n "$pid" ] || return 1
+  adb forward tcp:9333 localabstract:webview_devtools_remote_${pid%% *} > /dev/null
+  python3 "$(dirname "$0")/page.py" 9333 "$1" 2> /dev/null
+}
+studenv_at() { studenv_js location.href | grep -qE "$1"; }
+in_studenv() { front | grep -q "StudenvActivity\|androidbrowserhelper.trusted.LauncherActivity"; }
+open_studenv() { adb shell am start -n $APP/com.google.androidbrowserhelper.trusted.LauncherActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null; }
 # Waits for a condition rather than for a fixed time: until_ok <seconds> <command...>
 until_ok() {
   local end=$((SECONDS + $1)); shift
@@ -350,7 +359,6 @@ adb shell input keyevent KEYCODE_HOME; sleep 1; launch
 spot=""; for n in 1 2 3 4; do spot=$(band $NOT_NOW) && break; done
 if [ -n "$spot" ]; then
   adb exec-out screencap -p > "$SHOTS/card-buttons.png"; adb shell input tap $spot
-  in_studenv() { front | grep -qE "$APP|$BROWSER"; }
   until_ok 10 in_studenv && sleep 5 && in_studenv && pass "Open Studenv opens it, and it stays open" || { fail "Open Studenv opens it, and it stays open"; front; }
   adb exec-out screencap -p > "$SHOTS/opened-studenv.png"
 else
@@ -425,7 +433,13 @@ adb shell "pidof $APP | xargs -r kill -9; rm -f /data/data/$APP/shared_prefs/blo
 adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 3
 adb exec-out screencap -p > "$SHOTS/setup-1.png"
 until_ok 15 tap_text "Block Shorts and Reels"; sleep 1.5; adb exec-out screencap -p > "$SHOTS/setup-2.png"
-until_ok 15 tap_text "Continue"; until_ok 10 in_front com.android.settings; sleep 2
+until_ok 15 tap_text "Allow"; until_ok 10 in_front com.android.settings; sleep 2
+# Android 13 and later keep the switch grey for an app from a file. Back without it, the way out is shown.
+adb shell input keyevent KEYCODE_BACK; until_ok 10 in_front BlockingActivity; sleep 1; adb exec-out screencap -p > "$SHOTS/setup-held-back.png"
+until_ok 10 tap_text "Open app info" && until_ok 10 in_front com.android.settings && pass "a grey switch gets the way out" || fail "a grey switch gets the way out"
+sleep 1; adb exec-out screencap -p > "$SHOTS/setup-app-info.png"
+adb shell input keyevent KEYCODE_BACK; until_ok 10 in_front BlockingActivity; sleep 1
+until_ok 15 tap_text "Try again"; until_ok 10 in_front com.android.settings; sleep 2
 # The last tap in the phone's own settings differs from phone to phone, so it is done for it here.
 adb shell settings put secure enabled_accessibility_services $SERVICE; adb shell settings put secure accessibility_enabled 1
 until_ok 15 in_front BlockingActivity && pass "comes back by itself once allowed" || fail "comes back by itself once allowed"
@@ -442,7 +456,7 @@ adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 3
 until_ok 15 tap_text "Block Shorts and Reels"; sleep 1.5; adb exec-out screencap -p > "$SHOTS/steps-1.png"
 until_ok 15 tap_text "Allow"; until_ok 10 in_front com.android.settings && pass "step 1 opens the phone's settings" || fail "step 1 opens the phone's settings"
 sleep 1; adb shell input keyevent KEYCODE_BACK; until_ok 10 in_front BlockingActivity; sleep 1
-until_ok 15 tap_text "Allow"; until_ok 15 tap_text "Continue"; until_ok 10 in_front com.android.settings; sleep 2
+until_ok 15 tap_text "Allow"; until_ok 10 in_front com.android.settings; sleep 2
 adb shell settings put secure enabled_accessibility_services $SERVICE; adb shell settings put secure accessibility_enabled 1
 until_ok 15 in_front BlockingActivity && pass "step 2 comes back by itself" || fail "step 2 comes back by itself"
 sleep 1; adb exec-out screencap -p > "$SHOTS/steps-2.png"
@@ -466,9 +480,10 @@ adb shell settings put secure enabled_accessibility_services none; until_ok 15 u
 adb shell "pidof $APP | xargs -r kill -9"
 adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 3
 adb exec-out screencap -p > "$SHOTS/screen-chosen.png"
+until_ok 15 tap_text "1 app"; sleep 3; adb exec-out screencap -p > "$SHOTS/screen-apps.png"; until_ok 15 tap_text "Back"; sleep 1
 until_ok 15 tap_text "1 website"; sleep 1; adb exec-out screencap -p > "$SHOTS/screen-websites.png"
-until_ok 15 tap_text "← Back"; sleep 1
-until_ok 15 tap_text "25 min"; until_ok 15 tap_text "Continue"; until_ok 10 in_front com.android.settings; sleep 2
+until_ok 15 tap_text "Back"; sleep 1
+until_ok 15 tap_text "25 min"; until_ok 15 tap_text "Allow"; until_ok 10 in_front com.android.settings; sleep 2
 adb shell settings put secure enabled_accessibility_services $SERVICE; adb shell settings put secure accessibility_enabled 1
 until_ok 15 in_front BlockingActivity || fail "comes back after a block was asked for"
 sleep 2; adb exec-out screencap -p > "$SHOTS/screen-blocking.png"
@@ -526,15 +541,42 @@ if [ -n "$spot" ]; then
   adb exec-out screencap -p > "$SHOTS/card-focus.png"; adb shell input tap $spot; tapped_at=$(date +%s%N)
   until_ok 15 in_studenv && echo "NOTE  Studenv in front after $(( ($(date +%s%N) - tapped_at) / 1000000 )) ms"
   # Signed out here, so the sign-in page has to lead on to the timer. Close is the only wide button of its colour.
-  timer_page() { address | grep -qE "/dashboard/focus|dashboard%2Ffocus"; }
   card_gone() { ! can_open; }
-  until_ok 5 card_gone && sleep 3 && card_gone && until_ok 30 timer_page && in_studenv && pass "Open Studenv goes to the timer" || { fail "Open Studenv goes to the timer"; echo "NOTE  at: $(address) | $(front)"; }
+  until_ok 5 card_gone && until_ok 40 studenv_at "/dashboard/focus|dashboard%2Ffocus" && in_studenv && pass "Open Studenv goes to the timer" || { fail "Open Studenv goes to the timer"; echo "NOTE  at: $(studenv_js location.href) | $(front)"; }
   adb exec-out screencap -p > "$SHOTS/focus-opened.png"
 else
   fail "with it on, the session blocks"
 fi
 adb shell input keyevent KEYCODE_HOME; focus ""; launch; sleep 4
 in_front $TARGET && pass "the block ends when the session is paused" || fail "the block ends when the session is paused"
+
+echo "--- A focus session in Studenv itself"
+choose 0 "<boolean name=\"withFocusOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"
+open_studenv; until_ok 60 studenv_at "signin"; sleep 5
+before=$(adb shell pidof $APP)
+studenv_js "window.stillHere=1;localStorage.setItem('studenv-focus-timer',JSON.stringify({activeSession:{type:'focus',pausedAt:null,expectedEndAt:Date.now()+600000}}))" > /dev/null
+sleep 4; adb shell input keyevent KEYCODE_HOME; sleep 1; launch
+spot=""; for n in 1 2 3 4; do spot=$(band $NOT_NOW) && break; done
+if [ -n "$spot" ]; then
+  pass "the session blocks without any link"
+  adb shell input tap $spot
+  until_ok 15 in_studenv && until_ok 30 studenv_at "dashboard/focus|dashboard%2Ffocus" && pass "Open Studenv goes to the timer that is running" || { fail "Open Studenv goes to the timer that is running"; echo "NOTE  at: $(studenv_js location.href) | $(front)"; }
+else
+  fail "the session blocks without any link"
+fi
+until_ok 5 in_studenv; studenv_js "localStorage.removeItem('studenv-focus-timer')" > /dev/null; sleep 4
+adb shell input keyevent KEYCODE_HOME; sleep 1; launch; sleep 4
+in_front $TARGET && pass "and the block ends with the session" || fail "and the block ends with the session"
+adb shell input keyevent KEYCODE_HOME; sleep 1; open_studenv; until_ok 10 in_studenv; sleep 1
+studenv_js "location.href='intent://block#Intent;scheme=studenv;package=online.studenv.app;end'" > /dev/null
+until_ok 10 in_front BlockingActivity && pass "Block distractions opens the app's own screen" || fail "Block distractions opens the app's own screen"
+adb shell input keyevent KEYCODE_BACK
+until_ok 10 in_studenv && pass "and Back returns to the page" || fail "and Back returns to the page"
+
+echo "--- Studenv with the phone's browser blocked"
+choose 25 "<set name=\"packages\"><string>$BROWSER</string></set>"
+adb shell input keyevent KEYCODE_HOME; open_studenv; until_ok 60 studenv_at "signin"; sleep 4
+in_studenv && pass "it opens all the same" || fail "it opens all the same"
 
 echo "--- Out of the recent apps while blocking is on"
 # Some phones end an app that is cleared from there. This one doesn't, so what is checked is that it can't be cleared.
@@ -568,24 +610,28 @@ adb shell settings put global animator_duration_scale 1; adb logcat -d >> "$SHOT
 adb shell screenrecord --time-limit 16 /sdcard/opening.mp4 & film=$!
 sleep 2; adb shell am start -n $APP/com.google.androidbrowserhelper.trusted.LauncherActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null
 wait $film; adb pull /sdcard/opening.mp4 "$SHOTS/opening.mp4" > /dev/null
-in_front $BROWSER && pass "the website opens after the animation" || { fail "the website opens after the animation"; front; }
-address_has "from(=|%3D)app" && pass "and knows that it was played" || { fail "and knows that it was played"; echo "NOTE  at: $(address)"; }
+in_studenv && pass "Studenv opens in its own window" || { fail "Studenv opens in its own window"; front; }
 adb logcat -d > /tmp/opening.txt
-python3 - <<'PY' && pass "the animation plays before the browser takes over" || fail "the animation plays before the browser takes over"
-import sys
-lines = open("/tmp/opening.txt", errors="replace").read().splitlines()
-def at(word, *also):
-    for l in lines:
-        if word in l and all(a in l for a in also):
-            h, m, s = l.split()[1].split(":"); return int(h) * 3600 + int(m) * 60 + float(s)
-tap = at("START u0", "cmp=online.studenv.app/"); shown = at("Displayed online.studenv.app/")
-browser = at("START u0", "com.android.chrome"); page = at("Displayed com.android.chrome")
-if None in (tap, shown, browser, page): print("NOTE ", tap, shown, browser, page); sys.exit(1)
-print("NOTE  after the tap: animation %.1f s, browser asked %.1f s, browser on screen %.1f s" % (shown - tap, browser - tap, page - tap))
-sys.exit(0 if 1.5 < browser - shown < 5 else 1)
-PY
+grep "START u0" /tmp/opening.txt | grep -q "$BROWSER" && fail "with no browser in between" || pass "with no browser in between"
+grep -E "Studenv *: |Displayed $APP" /tmp/opening.txt | sed 's/^/NOTE  /' | cut -c1-160
+opened() { adb logcat -d | grep -c "Studenv *: opened after"; }
+until_ok 20 test "$(opened)" -ge 1; [ "$(opened)" = 1 ] && pass "the animation makes way for the page" || fail "the animation makes way for the page"
+studenv_js "navigator.userAgent+' '+('Notification' in window)+' '+('speechSynthesis' in window)" | grep -q "StudenvApp/.* true true" && pass "the page has what a browser would give it" || { fail "the page has what a browser would give it"; studenv_js navigator.userAgent; }
+studenv_js "window.stillHere=1" > /dev/null
+adb shell input keyevent KEYCODE_BACK; until_ok 5 not_in_front $APP && pass "Back leaves Studenv" || fail "Back leaves Studenv"
+sleep 1; open_studenv; until_ok 5 in_studenv; sleep 1; adb exec-out screencap -p > "$SHOTS/second-open.png"
+[ "$(opened)" = 1 ] && [ "$(studenv_js window.stillHere)" = 1 ] && pass "opening it again is immediate, where it was" || fail "opening it again is immediate, where it was"
+adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3
+[ "$(studenv_js window.stillHere)" = 1 ] && pass "turning the phone loads nothing again" || fail "turning the phone loads nothing again"
+adb exec-out screencap -p > "$SHOTS/turned.png"; adb shell settings put system user_rotation 0; sleep 2
+adb shell svc wifi disable; adb shell svc data disable; adb shell input keyevent KEYCODE_HOME; adb shell "pidof $APP | xargs -r kill -9"; sleep 2
+open_studenv; sleep 9; adb exec-out screencap -p > "$SHOTS/no-connection.png"
+adb shell svc wifi enable; adb shell svc data enable
+online() { adb shell ping -c 1 -W 2 8.8.8.8 > /dev/null 2>&1; }
+until_ok 40 online || sleep 10
+tap_text "Try again" > /dev/null; until_ok 40 studenv_at "signin" && pass "without a connection it says so, and can try again" || { fail "without a connection it says so, and can try again"; echo "NOTE  at: $(studenv_js location.href)"; }
 adb shell settings put global animator_duration_scale 0
-adb logcat -d | grep -E "START u0|Displayed (online|com.android.chrome)" | tail -8 | sed 's/^/NOTE  /' | cut -c1-220
+adb logcat -d | grep -E "START u0|Displayed (online|com.android.chrome)" | tail -4 | sed 's/^/NOTE  /' | cut -c1-220
 
 echo "--- After the block"
 choose 0 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"

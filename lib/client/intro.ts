@@ -23,15 +23,6 @@ const MARK_GRID = 242;
 /** How far past the farthest corner the black circle starts, so no edge shows at first. */
 const OVERSHOOT = 1.04;
 
-/**
- * True for the page the Android app opens. The app has then played the opening
- * itself, up to the hold, while its browser was starting; the page goes on from
- * there. Signed out, the address is inside the sign-in page's callback.
- */
-export function playedByApp(path: string | null | undefined): boolean {
-  return /[?&]from(=|%3D)app(&|%26|$)|%3Ffrom%3Dapp/.test(path ?? "");
-}
-
 export const INTRO_WORDS = ["Capture", "Organize", "Grow", "Studenv"];
 
 const clamp = (t: number) => Math.max(0, Math.min(1, t));

@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import { endedWhileAway, typeOnReturn } from "@/lib/client/focus-return";
 
 // ─── Types ────────────────────────────────────────────────────
 export type SessionType = "focus" | "shortBreak" | "longBreak";
@@ -34,6 +35,8 @@ export interface CompletionEvent {
   goal: string;
   startedAt: string;
   timestamp: number;
+  /** It ended while Studenv was closed, so it is only counted, with no bell. */
+  late: boolean;
   taskId: string | null;
 }
 
@@ -48,6 +51,8 @@ export interface FocusTimerPersist {
   autoStartBreaks: boolean;
   autoStartFocus: boolean;
   taskId: string | null;
+  /** When the kind of session was last chosen, by the student or by the timer. */
+  typeSince: number | null;
 }
 
 // ─── Store interface ─────────────────────────────────────────
@@ -100,6 +105,7 @@ function saveCurrentState(s: any) {
     autoStartBreaks: s.autoStartBreaks,
     autoStartFocus: s.autoStartFocus,
     taskId: s.taskId,
+    typeSince: s.typeSince,
   });
 }
 
@@ -155,13 +161,16 @@ export const useFocusStore = create<FocusTimerState>((set, get) => ({
   pendingCompletion: null,
   _hydrated: false,
   taskId: null,
+  typeSince: null,
 
   // ─── Hydrate from localStorage ───────────────────────────
   hydrate: (incoming) => {
     const state = get();
     const durations = incoming.durations ?? state.durations;
-    const selectedType = incoming.selectedType ?? state.selectedType;
     const activeSession = incoming.activeSession ?? null;
+    const selectedType = activeSession
+      ? activeSession.type
+      : typeOnReturn(incoming.selectedType ?? state.selectedType, incoming.typeSince, Date.now());
 
     // If there is an active session, compute correct time left
     let displayTimeLeft: number;
@@ -187,6 +196,7 @@ export const useFocusStore = create<FocusTimerState>((set, get) => ({
       autoStartBreaks: incoming.autoStartBreaks ?? state.autoStartBreaks,
       autoStartFocus: incoming.autoStartFocus ?? state.autoStartFocus,
       taskId: incoming.taskId ?? state.taskId,
+      typeSince: incoming.typeSince ?? null,
       _hydrated: true,
     });
   },
@@ -295,6 +305,7 @@ export const useFocusStore = create<FocusTimerState>((set, get) => ({
     set({
       activeSession: null,
       selectedType: nextType,
+      typeSince: Date.now(),
       displayTimeLeft: durations[nextType] * 60,
       sessionGoal: "",
     });
@@ -308,6 +319,7 @@ export const useFocusStore = create<FocusTimerState>((set, get) => ({
     set({
       activeSession: null,
       selectedType: type,
+      typeSince: Date.now(),
       displayTimeLeft: durations[type] * 60,
       sessionGoal: type !== "focus" ? "" : get().sessionGoal,
     });
@@ -331,6 +343,7 @@ export const useFocusStore = create<FocusTimerState>((set, get) => ({
         goal: activeSession.goal,
         startedAt: new Date(activeSession.startedAt).toISOString(),
         timestamp: Date.now(),
+        late: endedWhileAway(activeSession.expectedEndAt, Date.now()),
         taskId: activeSession.taskId,
       };
 
@@ -345,12 +358,14 @@ export const useFocusStore = create<FocusTimerState>((set, get) => ({
       } else {
         nextType = "focus";
       }
+      nextType = typeOnReturn(nextType, activeSession.expectedEndAt, Date.now());
 
       set({
         activeSession: null,
         pendingCompletion: completionEvent,
         focusCycleCount: nextCycle,
         selectedType: nextType,
+        typeSince: activeSession.expectedEndAt,
         displayTimeLeft: get().durations[nextType] * 60,
         sessionGoal: "",
       });

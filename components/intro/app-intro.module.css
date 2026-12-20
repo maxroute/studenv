@@ -51,17 +51,6 @@
 .mark:not(.drawing) g { visibility: hidden; }
 .mark:not(.drawing) :is(g, path) { animation-play-state: paused; }
 
-/* Taken over from the Android app: the same picture from the first paint, with the arms drawn and at rest. */
-.fromHold:not(.playing) .field { background-image: none; }
-.fromHold:not(.playing) :is(.text, .mark) { visibility: visible; }
-.fromHold .mark :is(g, path) { animation-delay: -2.2s; }
-.fromHold:not(.playing) .mark g { visibility: visible; }
-.fromHold { --rest: min(70vw, 36dvh, 320px); }
-.fromHold:not(.playing) .mark { top: calc(40dvh - var(--rest) / 2); left: calc(50vw - var(--rest) / 2); width: var(--rest); height: var(--rest); }
-.fromHold:not(.playing) .mark svg { width: 100%; height: 100%; }
-.fromHold:not(.playing) .roll { top: calc(40dvh + var(--rest) / 2 + 28px); }
-.fromHold:not(.playing) .roll div:first-child { margin-top: -3.9em; }
-
 /* Film grain, faint enough to feel rather than see. */
 .grain {
   position: absolute;

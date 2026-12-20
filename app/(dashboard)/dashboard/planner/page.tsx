@@ -1,6 +1,7 @@
 "use client";
 
 import { to12Hour } from "@/lib/utils/clock-time";
+import { useDashboardNavigation } from "../../dashboard-navigation";
 import { usePlannerTasks } from "@/hooks/use-planner-tasks";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -78,6 +79,7 @@ export default function PlannerPage() {
   const [category, setCategory] = useState("all");
   const [highOnly, setHighOnly] = useState(false);
   const router = useRouter();
+  const { openScreen } = useDashboardNavigation();
   const [sortBy, setSortBy] = useState("manual");
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -182,7 +184,7 @@ export default function PlannerPage() {
   const handleFocus = (task: Task, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!prepareFocusOnTask(task)) toast("A focus session is already running.");
-    router.push("/dashboard/focus");
+    openScreen("/dashboard/focus");
   };
 
   const handleReorder = async (reorderedTasks: Task[]) => {

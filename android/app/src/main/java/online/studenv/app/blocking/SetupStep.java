@@ -14,10 +14,12 @@ enum SetupStep {
     /** First, because without it a Xiaomi phone won't let Studenv bring the person back from the other steps. */
     POPUP("Open from the background", "So Studenv can bring you back here, and open from the blocked screen.",
             "Switch on \u201cDisplay pop-up windows while running in the background\u201d."),
-    ACCESSIBILITY("Accessibility", "So Studenv can see when something you blocked opens.", "Find Studenv in the list and switch it on."),
+    ACCESSIBILITY("Let Studenv see what opens", "Studenv sees which app is open, your browser's address bar, and whether a short video is playing. "
+            + "Never your messages, photos or passwords. Nothing is saved, and nothing leaves your phone.",
+            "Find Studenv in the list (on some phones under \u201cDownloaded apps\u201d) and switch it on. You'll come straight back."),
     AUTOSTART("Autostart", "Without it, clearing your recent apps switches blocking off.",
             "In the list that opens, scroll down to Studenv and switch it on. You'll come straight back here."),
-    BATTERY("No battery limits", "So your phone doesn't switch blocking off to save battery.", "Tap \u201cAllow\u201d.");
+    BATTERY("No battery limits", "So your phone doesn't switch blocking off to save battery.", "Tap \u201cAllow\u201d, or choose \u201cNo restrictions\u201d.");
 
     private static final int XIAOMI_AUTOSTART = 10008;
     private static final int XIAOMI_POPUP = 10021;

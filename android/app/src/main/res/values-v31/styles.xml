@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Opening" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/studenv_black</item>
+        <item name="android:statusBarColor">@color/studenv_black</item>
+        <item name="android:navigationBarColor">@color/studenv_black</item>
+        <item name="android:colorAccent">@color/studenv_amber</item>
+        <!-- Android shows its own opening screen first. With the icon on it there were two
+             openings in a row; plain black is this animation's first frame. -->
+        <item name="android:windowSplashScreenBackground">@color/studenv_black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+    </style>
+</resources>

@@ -20,8 +20,8 @@ import java.util.regex.Pattern;
 
 /**
  * The website's yellow opening (lib/client/intro.ts), drawn by the app so that it
- * starts with the tap instead of after the browser. It plays up to the frame where the
- * website's own version waits for its data; the website takes over from that frame.
+ * starts with the tap. It waits on its last word until the page underneath is ready,
+ * and then folds into the page's logo.
  */
 final class IntroView extends View {
     private static final int BLACK = Color.rgb(5, 5, 5);
@@ -30,6 +30,12 @@ final class IntroView extends View {
     /** Nothing moves before this frame; the app has been black long enough by then. */
     private static final float FIRST = 4;
     private static final float HOLD = 170;
+    private static final float END = 228;
+    private static final long FADE_MS = 200;
+    /** Waiting this long means a slow connection, and is said. */
+    private static final long SLOW_MS = 10_000;
+    /** The yellow disc's size within the square image of the logo. */
+    private static final float DISC = 0.97f;
     private static final float ARMS = 64;
     /** The mark's own grid: its width, its middle and its centre dot. */
     private static final float GRID = 242;
@@ -54,15 +60,23 @@ final class IntroView extends View {
     private final Path part = new Path();
     private final Matrix ride = new Matrix();
     private final float density;
-    private final Runnable onHold;
+    private final Runnable onOver;
     private float frame = FIRST;
     private long last = 0;
-    private boolean held = false;
+    private long heldSince = 0;
+    private boolean over = false;
+    /** Where the logo is on the page, in dp, and its width; null until the page is ready. */
+    private float[] logo;
+    /** Counts on while the rest waits: the arms keep turning. */
+    private float turns = FIRST;
+    /** The turn after which the arms rest, upright; 0 while waiting. */
+    private float rest = 0;
 
-    /** onHold: run once, when the animation has got as far as it goes on its own. */
-    IntroView(Context context, Runnable onHold) {
+    /** onOver: run once, when it has made way for the page. */
+    IntroView(Context context, Runnable onOver) {
         super(context);
-        this.onHold = onHold;
+        this.onOver = onOver;
+        setClickable(true); // The page underneath isn't there to be tapped yet.
         density = getResources().getDisplayMetrics().density;
         setContentDescription("Opening Studenv");
         line.setStyle(Paint.Style.STROKE);
@@ -89,57 +103,81 @@ final class IntroView extends View {
             words[0] = null; // The mark alone will do.
         }
         if (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()) frame = HOLD;
+        turns = frame == HOLD ? ARMS + TURN_FRAMES : frame;
+    }
+
+    /** The page is ready: folds into its logo at x and y, or closes in the middle where it has none (size 0). */
+    void leave(float x, float y, float size) {
+        if (logo != null) return;
+        logo = new float[] {x, y, size * DISC};
+        invalidate();
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         long now = SystemClock.uptimeMillis();
         // A busy moment slows the animation rather than making it jump.
-        if (last > 0) frame += Math.min(LONGEST_STEP_MS, now - last) * 60f / 1000;
+        float step = last > 0 ? Math.min(LONGEST_STEP_MS, now - last) * 60f / 1000 : 0;
         last = now;
+        turns += step;
+        frame = Math.min(frame + step, logo != null ? END : Math.max(frame, HOLD));
+        if (frame >= HOLD && heldSince == 0) heldSince = now;
         canvas.scale(density, density);
-        paint(canvas, getWidth() / density, getHeight() / density);
-        if (frame >= HOLD && !held) {
-            held = true;
-            post(onHold);
+        paint(canvas, getWidth() / density, getHeight() / density, heldSince > 0 && logo == null && now - heldSince > SLOW_MS);
+        if (frame < END) {
+            postInvalidateOnAnimation();
+        } else if (!over) {
+            over = true;
+            // The page's own logo is underneath by now.
+            animate().alpha(0).setDuration(FADE_MS).withEndAction(onOver);
         }
-        if (frame < ARMS + TURN_FRAMES) postInvalidateOnAnimation();
     }
 
-    private void paint(Canvas canvas, float width, float height) {
-        float at = Math.min(frame, HOLD);
+    private void paint(Canvas canvas, float width, float height, boolean slow) {
+        float at = frame;
         float diagonal = (float) Math.hypot(width, height);
         float resting = Math.min(Math.min(width * 0.7f, height * 0.36f), 320);
-        float x = width / 2, y = height * 0.4f;
+        float fold = cubic(segment(at, 180, 226));
         float size = resting + (diagonal * 1.05f - resting) * (1 - cubic(segment(at, 8, 76)));
-        canvas.drawColor(YELLOW);
+        float x = width / 2, y = height * 0.4f;
+        float top = y + resting / 2 + 28;
+        if (fold > 0) {
+            boolean marked = logo[2] > 0;
+            size = mix(size, logo[2], fold);
+            x = mix(x, marked ? logo[0] : x, fold);
+            y = mix(y, marked ? logo[1] : y, fold);
+        }
+        fill.setColor(YELLOW);
+        canvas.drawCircle(x, y, mix(diagonal, size / 2, fold), fill);
+        if (size <= 0) return;
 
         // Under the dot: at first the black covers everything.
-        if (at > 20) {
-            float top = y + resting / 2 + 28;
+        int ink = Math.round(255 * (1 - segment(at, 172, 190)));
+        if (at > 20 && ink > 0) {
             float em = Math.max(40, Math.min(84, width * 0.075f));
             float shift = cubic(segment(at, 96, 110)) + cubic(segment(at, 122, 136)) + cubic(segment(at, 148, 162));
             if (words[0] != null) {
                 canvas.save();
                 canvas.clipRect(0, top, width, top + em * 1.3f);
-                fill.setColor(Color.BLACK);
+                fill.setColor(Color.argb(ink, 0, 0, 0));
                 for (int i = 0; i < words.length; i++) {
                     float away = i - shift;
                     if (Math.abs(away) >= 1) continue;
                     canvas.save();
-                    canvas.translate(x - widths[i] * em / 200, top + (away * 1.3f + 1.011f) * em);
+                    canvas.translate(width / 2 - widths[i] * em / 200, top + (away * 1.3f + 1.011f) * em);
                     canvas.scale(em / 100, em / 100);
                     canvas.drawPath(words[i], fill);
                     canvas.restore();
                 }
                 canvas.restore();
             }
-            float progress = Math.min(0.99f, cubic(segment(at, 0, 165)));
+            float progress = Math.min(logo == null ? 0.99f : 1, cubic(segment(at, 0, 165)));
+            small.setAlpha(ink);
             small.setTextAlign(Paint.Align.LEFT);
-            canvas.drawText("LEARNING LEAVES TRACES.", 28, height - 29, small);
+            canvas.drawText(slow ? "SLOW CONNECTION. STILL OPENING." : "LEARNING LEAVES TRACES.", 28, height - 29, small);
             small.setTextAlign(Paint.Align.RIGHT);
             canvas.drawText(String.format(java.util.Locale.ROOT, "%03d", Math.round(progress * 100)), width - 28, height - 29, small);
-            fill.setColor(Color.BLACK);
+            fill.setColor(Color.argb(ink, 0, 0, 0));
             canvas.drawRect(0, height - 4, width * progress, height, fill);
         }
 
@@ -151,11 +189,14 @@ final class IntroView extends View {
         float closing = 1 - quad(segment(at, 4, 60));
         fill.setColor(BLACK);
         canvas.drawCircle(MIDDLE, MIDDLE, DOT + (covering - DOT) * closing, fill);
-        float turn = segment(frame, ARMS, ARMS + TURN_FRAMES);
-        if (turn > 0) {
+        // Drawn once; the turn repeats for as long as there is something to wait for.
+        float since = (turns - ARMS) / TURN_FRAMES;
+        if (since > 0) {
+            if (logo != null && rest == 0) rest = (float) Math.ceil(since);
+            float turn = rest > 0 && since >= rest ? 0 : since % 1;
             canvas.rotate(360 * turning.getInterpolation(segment(turn, 0.55f, 1)), MIDDLE, MIDDLE);
-            float drawn = easeInOut.getInterpolation(segment(turn, 0, 0.4f));
-            for (int i = 0; i < 2; i++) arm(canvas, arrows[i], heads[i], drawn, segment(turn, 0, 0.06f));
+            float drawn = since >= 1 ? 1 : easeInOut.getInterpolation(segment(since, 0, 0.4f));
+            for (int i = 0; i < 2; i++) arm(canvas, arrows[i], heads[i], drawn, since >= 1 ? 1 : segment(since, 0, 0.06f));
         }
         canvas.restore();
     }
@@ -178,6 +219,7 @@ final class IntroView extends View {
         canvas.drawPath(part, line);
     }
 
+    private static float mix(float from, float to, float t) { return from * (1 - t) + to * t; }
     private static float segment(float u, float from, float to) { return Math.max(0, Math.min(1, (u - from) / (to - from))); }
     private static float quad(float t) { return t < 0.5f ? 2 * t * t : 1 - (float) Math.pow(-2 * t + 2, 2) / 2; }
     private static float cubic(float t) { return t < 0.5f ? 4 * t * t * t : 1 - (float) Math.pow(-2 * t + 2, 3) / 2; }

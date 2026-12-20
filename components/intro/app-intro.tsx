@@ -15,7 +15,7 @@ const HANDOVER_MS = 200;
 const STILL_MS = 900;
 /** The height of one rolling word, in em. The same as in the styles. */
 const WORD_LINE = 1.3;
-const MAIN_SCREENS = ["/dashboard", "/shelf", "/dashboard/planner", "/dashboard/groups"];
+const MAIN_SCREENS = ["/dashboard", "/shelf", "/dashboard/planner", "/dashboard/focus", "/dashboard/groups"];
 
 /** Stays set until the page is reloaded, so moving between the app's sections doesn't replay it. */
 let played = false;
@@ -29,24 +29,35 @@ function useOncePerLoad() {
 /** Plays each time the signed-in app is opened or reloaded, while its data loads. */
 export function AppIntro({ playedByApp = false }: { playedByApp?: boolean }) {
   const { active, finish } = useOncePerLoad();
-  return active ? <SignedInIntro fromHold={playedByApp} onDone={finish} /> : null;
+  if (playedByApp) return <Preload />;
+  return active ? <SignedInIntro onDone={finish} /> : null;
 }
 
-/** The same on the public home page, where there is no data to wait for. */
-export function PublicIntro({ playedByApp = false }: { playedByApp?: boolean }) {
-  const { active, finish } = useOncePerLoad();
-  return active ? <Intro ready fromHold={playedByApp} onDone={finish} /> : null;
+/** The Android app has played the opening already: only the loading behind it is left to do. */
+function Preload() {
+  useMainScreens();
+  return null;
 }
 
-function SignedInIntro({ fromHold, onDone }: { fromHold: boolean; onDone: () => void }) {
+/** Loads the main screens ahead, so that going to one is immediate. True once Home's data is in. */
+function useMainScreens(): boolean {
   const router = useRouter();
-  const ready = useIntroPreload();
-
   useEffect(() => {
     for (const screen of MAIN_SCREENS) router.prefetch(screen);
   }, [router]);
+  return useIntroPreload();
+}
 
-  return <Intro ready={ready} fromHold={fromHold} onDone={onDone} />;
+/** The same on the public home page, where there is no data to wait for. */
+export function PublicIntro() {
+  const { active, finish } = useOncePerLoad();
+  return active ? <Intro ready onDone={finish} /> : null;
+}
+
+function SignedInIntro({ onDone }: { onDone: () => void }) {
+  const ready = useMainScreens();
+
+  return <Intro ready={ready} onDone={onDone} />;
 }
 
 /** The app's sidebar and phone top bar, and the public home page's header. */
@@ -63,8 +74,7 @@ function visibleLogo(): DOMRect | null {
   return null;
 }
 
-/** fromHold: it has been played up to there already, so it only waits and makes way. */
-function Intro({ ready, fromHold, onDone }: { ready: boolean; fromHold: boolean; onDone: () => void }) {
+function Intro({ ready, onDone }: { ready: boolean; onDone: () => void }) {
   const dataReady = useRef(ready);
   dataReady.current = ready;
   const root = useRef<HTMLDivElement>(null);
@@ -85,7 +95,7 @@ function Intro({ ready, fromHold, onDone }: { ready: boolean; fromHold: boolean;
 
   useEffect(() => {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let frame = still ? INTRO_STILL_FRAME : fromHold ? INTRO_HOLD_FRAME : 0;
+    let frame = still ? INTRO_STILL_FRAME : 0;
     let last: number | null = null;
     let request = 0;
     let leaving = 0;
@@ -144,16 +154,15 @@ function Intro({ ready, fromHold, onDone }: { ready: boolean; fromHold: boolean;
     };
 
     if (still) holdStill();
-    else if (fromHold) paint();
-    if (!still) request = window.requestAnimationFrame(step);
+    else request = window.requestAnimationFrame(step);
     return () => {
       window.cancelAnimationFrame(request);
       window.clearTimeout(leaving);
     };
-  }, [fromHold]);
+  }, []);
 
   return (
-    <div ref={root} className={fromHold ? `${styles.intro} ${styles.fromHold}` : styles.intro} role="status" aria-label="Opening Studenv">
+    <div ref={root} className={styles.intro} role="status" aria-label="Opening Studenv">
       <div ref={field} className={styles.field} />
       <div ref={text} className={styles.text} aria-hidden="true">
         <div ref={roll} className={styles.roll}>
@@ -164,8 +173,8 @@ function Intro({ ready, fromHold, onDone }: { ready: boolean; fromHold: boolean;
           ))}
         </div>
         <span className={`${styles.label} ${styles.motto}`}>Learning leaves traces.</span>
-        <span ref={counter} className={`${styles.label} ${styles.counter}`}>{fromHold ? "099" : "000"}</span>
-        <div ref={bar} className={styles.bar} style={fromHold ? { width: "99%" } : undefined} />
+        <span ref={counter} className={`${styles.label} ${styles.counter}`}>000</span>
+        <div ref={bar} className={styles.bar} />
       </div>
       {/* The loaders' mark, drawing and turning as it does there. The yellow screen is its disc. */}
       <div ref={mark} className={styles.mark}>
@@ -178,7 +187,7 @@ function Intro({ ready, fromHold, onDone }: { ready: boolean; fromHold: boolean;
               <path key={d} className={loader.head} d={d} />
             ))}
           </g>
-          <circle ref={dot} className={loader.dot} cx="141" cy="141" r={fromHold ? 17 : 121} />
+          <circle ref={dot} className={loader.dot} cx="141" cy="141" r="121" />
         </svg>
       </div>
       <div className={styles.grain} aria-hidden="true" />

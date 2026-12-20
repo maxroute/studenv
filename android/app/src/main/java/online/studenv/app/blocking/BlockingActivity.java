@@ -1,7 +1,6 @@
 package online.studenv.app.blocking;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
@@ -11,6 +10,8 @@ import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -41,6 +42,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import online.studenv.app.StudenvActivity;
 
 /**
  * Where blocking is set up and started. A switch works from the moment it is on;
@@ -54,11 +56,6 @@ public class BlockingActivity extends Activity {
     private static final int AMBER = Color.rgb(245, 166, 35);
     private static final int RED = Color.rgb(240, 110, 112);
     private static final int SOFT = Color.rgb(176, 172, 162);
-    private static final String PRIVACY =
-            "Studenv looks only at what your choices need: which apps are on your screen, the address bar of your browser, and whether YouTube, Instagram, Facebook or Snapchat is showing a short video.\n\n"
-            + "It never looks at messages, photos, passwords or anything else. Nothing is saved, and nothing leaves your phone.\n\n"
-            + "On the next screen, find Studenv and switch it on. On some phones it is under \u201cDownloaded apps\u201d. You'll come straight back here.";
-
     private final Handler handler = new Handler(Looper.getMainLooper());
     /** A refresh by timer, which must not wipe what is being typed. */
     private final Runnable rebuild = () -> {
@@ -81,6 +78,8 @@ public class BlockingActivity extends Activity {
     private String appSearch = "";
     private long openedAt = 0;
     private boolean triedAutostart = false;
+    /** The person went to allow blocking and came back without. */
+    private static boolean refused = false;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -94,6 +93,10 @@ public class BlockingActivity extends Activity {
         root.setPadding(dp(18), dp(20), dp(18), dp(40));
         scroll.addView(root);
         setContentView(scroll);
+        // The strips behind the phone's clock and buttons, in the same colour.
+        getWindow().setBackgroundDrawable(new ColorDrawable(BG));
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
     }
 
     @Override
@@ -109,11 +112,17 @@ public class BlockingActivity extends Activity {
         handler.removeCallbacks(whenAllowed);
         if (Phone.watchingAllowed(this)) {
             awaited = false;
+            refused = false;
             if (startAfter > 0 && store.needsWatching()) {
                 store.start(startAfter);
                 if (AppBlockerService.running != null) AppBlockerService.running.refresh();
             }
             startAfter = 0;
+        } else if (awaited) {
+            // Back without it: the next screen says what to do about it, instead of asking the same again.
+            awaited = false;
+            refused = true;
+            choosing = SETUP;
         }
         BlockWatch.look(this);
         if (SETUP.equals(choosing) && SetupStep.left(this).isEmpty()) finishSetup();
@@ -142,11 +151,17 @@ public class BlockingActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (choosing == null) { super.onBackPressed(); return; }
+        if (choosing == null) { leave(); return; }
         if (choosing.equals(SETUP)) startAfter = 0;
         choosing = null;
         appSearch = "";
         build();
+    }
+
+    /** Back to Studenv, also when this screen was opened on its own. */
+    private void leave() {
+        if (isTaskRoot()) startActivity(new Intent(this, StudenvActivity.class));
+        finish();
     }
 
     @Override
@@ -166,17 +181,21 @@ public class BlockingActivity extends Activity {
     }
 
     private void changed() {
+        apply();
+        build();
+    }
+
+    private void apply() {
         if (AppBlockerService.running != null) AppBlockerService.running.refresh();
         BlockWatch.look(this);
         KeepGoing.apply(this);
-        build();
     }
 
     // ---- The main screen ----
 
     private void buildMain() {
         boolean active = store.active();
-        text(root, "Block distractions", 26, Color.WHITE, true);
+        head("Block distractions");
         problems();
 
         LinearLayout always = card();
@@ -217,6 +236,20 @@ public class BlockingActivity extends Activity {
 
         root.addView(button("More options", false, v -> go(MORE)));
         root.addView(button("Something not blocked? Send a report", false, v -> sendReport()));
+    }
+
+    /** The way back and the name of the screen, on one line. */
+    private void head(String title) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = text(row, "\u2190", 26, Color.WHITE, false);
+        back.setContentDescription("Back");
+        back.setGravity(Gravity.CENTER);
+        back.setPadding(0, 0, 0, 0);
+        back.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(48)));
+        back.setOnClickListener(v -> onBackPressed());
+        text(row, title, 24, Color.WHITE, true);
+        root.addView(row);
     }
 
     private static String count(int many, String what, String none) {
@@ -278,18 +311,29 @@ public class BlockingActivity extends Activity {
 
     private void buildWebsites() {
         boolean active = store.active();
-        root.addView(button("\u2190 Back", false, v -> onBackPressed()));
-        text(root, "Websites to block", 26, Color.WHITE, true);
+        head("Websites to block");
         text(root, active ? "Locked until the block ends." : "Type a name, like reddit, or an address, like reddit.com.", 13, SOFT, false);
-        if (!active) addBox(root, "reddit", this::addBlocked);
-        chips(root, BlockStore.LIST_SITES, active);
-        chips(root, BlockStore.LIST_WORDS, active);
+        LinearLayout names = column();
+        Runnable show = () -> {
+            names.removeAllViews();
+            chips(names, BlockStore.LIST_SITES, active);
+            chips(names, BlockStore.LIST_WORDS, active);
+        };
+        if (!active) addBox(root, "reddit", this::addBlocked, show);
+        root.addView(names);
+        show.run();
 
         LinearLayout allowed = card();
         text(allowed, "Never block", 16, Color.WHITE, true);
         text(allowed, "Only if a site you need gets blocked by mistake.", 13, SOFT, false);
-        if (!active) addBox(allowed, "wikipedia.org", this::addAllowed);
-        chips(allowed, BlockStore.LIST_ALLOWED, active);
+        LinearLayout never = column();
+        Runnable showNever = () -> {
+            never.removeAllViews();
+            chips(never, BlockStore.LIST_ALLOWED, active);
+        };
+        if (!active) addBox(allowed, "wikipedia.org", this::addAllowed, showNever);
+        allowed.addView(never);
+        showNever.run();
     }
 
     private boolean addBlocked(String typed) {
@@ -315,8 +359,7 @@ public class BlockingActivity extends Activity {
     // ---- More options ----
 
     private void buildMore() {
-        root.addView(button("\u2190 Back", false, v -> onBackPressed()));
-        text(root, "More options", 26, Color.WHITE, true);
+        head("More options");
 
         LinearLayout notes = card();
         toggle(notes, "Hold notifications", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -403,11 +446,9 @@ public class BlockingActivity extends Activity {
 
     private void buildApps() {
         boolean active = store.active();
-        root.addView(button("\u2190 Back", false, v -> onBackPressed()));
         String list = choosing;
-        text(root, list.equals(BlockStore.LIST_PAUSED) ? "Apps to pause" : "Apps to block", 26, Color.WHITE, true);
+        head(list.equals(BlockStore.LIST_PAUSED) ? "Apps to pause" : "Apps to block");
         text(root, active ? "Locked until the block ends." : "Your phone app, Settings and Home screen always work, so they aren't here.", 13, SOFT, false);
-        text(root, "Studenv itself opens inside your browser, so choosing that browser affects Studenv too.", 13, SOFT, false);
 
         final List<String[]> items = new ArrayList<>();
         PackageManager pm = getPackageManager();
@@ -415,7 +456,7 @@ public class BlockingActivity extends Activity {
         Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         for (ResolveInfo info : pm.queryIntentActivities(launcher, 0)) {
             String app = info.activityInfo.packageName;
-            if (open.add(app)) items.add(new String[] {String.valueOf(info.loadLabel(pm)), app});
+            if (open.add(app)) items.add(new String[] {name(info.loadLabel(pm)), app});
         }
         Set<String> chosen = store.list(list);
         Collections.sort(items, (a, b) -> {
@@ -424,37 +465,66 @@ public class BlockingActivity extends Activity {
         });
 
         LinearLayout rows = column();
-        EditText search = field("Search apps");
-        search.setText(appSearch);
-        search.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) {
-                appSearch = s.toString().trim().toLowerCase(Locale.getDefault());
-                for (int i = 0; i < rows.getChildCount(); i++) {
-                    boolean fits = items.get(i)[0].toLowerCase(Locale.getDefault()).contains(appSearch);
-                    rows.getChildAt(i).setVisibility(fits ? View.VISIBLE : View.GONE);
-                }
-            }
-        });
-        root.addView(search);
+        List<CheckBox> boxes = new ArrayList<>();
+        TextView first = chosen.isEmpty() ? null : text(rows, "Chosen", 13, AMBER, true);
+        TextView rest = null;
         for (String[] item : items) {
+            if (rest == null && !chosen.contains(item[1])) rest = text(rows, first == null ? "All apps" : "Other apps", 13, AMBER, true);
             CheckBox box = new CheckBox(this);
             box.setText(item[0]);
             box.setTextSize(16);
             box.setTextColor(Color.WHITE);
-            box.setMinHeight(dp(48));
+            box.setMinHeight(dp(56));
             box.setPadding(dp(10), 0, 0, 0);
+            box.setCompoundDrawablePadding(dp(12));
+            box.setCompoundDrawables(sized(new ColorDrawable(Color.TRANSPARENT)), null, null, null);
             box.setChecked(chosen.contains(item[1]));
             box.setEnabled(!active);
             box.setOnCheckedChangeListener((b, on) -> {
                 if (on) store.add(list, item[1]); else store.remove(list, item[1]);
                 if (AppBlockerService.running != null) AppBlockerService.running.refresh();
             });
+            boxes.add(box);
             rows.addView(box);
         }
+        View[] heads = {first, rest};
+        EditText search = field("Search apps");
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                appSearch = s.toString().trim().toLowerCase(Locale.getDefault());
+                for (View head : heads) if (head != null) head.setVisibility(appSearch.isEmpty() ? View.VISIBLE : View.GONE);
+                for (int i = 0; i < boxes.size(); i++) {
+                    boolean fits = items.get(i)[0].toLowerCase(Locale.getDefault()).contains(appSearch);
+                    boxes.get(i).setVisibility(fits ? View.VISIBLE : View.GONE);
+                }
+            }
+        });
+        search.setText(appSearch);
+        root.addView(search);
         root.addView(rows);
+        // Reading a hundred icons takes a while, so they follow the names.
+        new Thread(() -> {
+            for (int i = 0; i < boxes.size(); i++) {
+                CheckBox box = boxes.get(i);
+                try {
+                    Drawable icon = pm.getApplicationIcon(items.get(i)[1]);
+                    handler.post(() -> box.setCompoundDrawables(sized(icon), null, null, null));
+                } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+                    // Its name alone.
+                }
+            }
+        }).start();
     }
+
+    private Drawable sized(Drawable icon) {
+        icon.setBounds(0, 0, dp(36), dp(36));
+        return icon;
+    }
+
+    /** Some apps have spaces around their name, also ones that "trim" leaves, which put them in the wrong place in the list. */
+    private static String name(CharSequence label) { return String.valueOf(label).replaceAll("^[\\s\\p{Z}\\p{Cf}]+|[\\s\\p{Z}\\p{Cf}]+$", ""); }
 
     // ---- Setting up ----
 
@@ -475,18 +545,13 @@ public class BlockingActivity extends Activity {
         }
     };
 
-    /** One thing to allow is asked for at once; more of them get a list. */
-    private void setUp() {
-        List<SetupStep> left = SetupStep.left(this);
-        if (left.size() == 1 && left.get(0) == SetupStep.ACCESSIBILITY) askAccessibility();
-        else go(SETUP);
-    }
+    private void setUp() { go(SETUP); }
 
     private void buildSetup() {
-        root.addView(button("\u2190 Back", false, v -> onBackPressed()));
-        text(root, "Set up blocking", 26, Color.WHITE, true);
-        text(root, "Your phone stops apps on its own, so it needs a few switches. Once is enough.", 14, SOFT, false);
+        head("Set up blocking");
         List<SetupStep> all = SetupStep.needed(this);
+        text(root, all.size() == 1 ? "One switch in your phone's settings. Once is enough."
+                : "Your phone stops apps on its own, so it needs a few switches. Once is enough.", 14, SOFT, false);
         boolean next = true;
         for (int i = 0; i < all.size(); i++) {
             SetupStep step = all.get(i);
@@ -498,7 +563,11 @@ public class BlockingActivity extends Activity {
             }
             next = false;
             LinearLayout into = card();
-            text(into, "Step " + (i + 1) + " of " + all.size(), 13, AMBER, true);
+            if (all.size() > 1) text(into, "Step " + (i + 1) + " of " + all.size(), 13, AMBER, true);
+            if (step == SetupStep.ACCESSIBILITY && refused && Build.VERSION.SDK_INT >= 33) {
+                heldBack(into);
+                continue;
+            }
             text(into, step.title, 18, Color.WHITE, true);
             text(into, step.why, 13, SOFT, false);
             text(into, step.how, 15, Color.WHITE, false);
@@ -514,23 +583,43 @@ public class BlockingActivity extends Activity {
                     if (SetupStep.left(this).isEmpty()) finishSetup();
                     build();
                 }));
-            } else if (Build.VERSION.SDK_INT >= 33) {
-                TextView help = text(into, "Greyed out there? Tap here, then \u22ee, then \u201cAllow restricted settings\u201d.", 13, AMBER, false);
-                help.setPadding(0, dp(12), 0, dp(12));
-                help.setOnClickListener(v -> appSettings());
             }
         }
     }
 
+    /**
+     * Since Android 13 the switch is grey for an app that didn't come from a store, and the phone
+     * only says "restricted". The way out is a menu that appears on the app's page after trying once.
+     */
+    private void heldBack(LinearLayout into) {
+        text(into, "Was the switch grey?", 18, Color.WHITE, true);
+        text(into, "Android does that to every app installed from a file. You can allow it once:", 13, SOFT, false);
+        text(into, "1.  Tap \u201cOpen app info\u201d below.", 15, Color.WHITE, false);
+        text(into, "2.  Tap \u22ee at the top right, then \u201cAllow restricted settings\u201d.", 15, Color.WHITE, false);
+        text(into, "3.  Come back here and tap \u201cTry again\u201d.", 15, Color.WHITE, false);
+        LinearLayout row = new LinearLayout(this);
+        row.addView(button("Open app info", true, v -> appSettings()));
+        row.addView(button("Try again", false, v -> openAccessibility()));
+        into.addView(row);
+        text(into, "No \u22ee there? Tap Try again, tap the grey Studenv switch once, then come back.", 13, SOFT, false);
+    }
+
     private void allow(SetupStep step) {
-        if (step == SetupStep.ACCESSIBILITY) { askAccessibility(); return; }
+        if (step == SetupStep.ACCESSIBILITY) { openAccessibility(); return; }
         // A phone that doesn't say whether it is on: being there has to count.
-        if (step.allowed(this) == null) store.set(step.seen(), true);
+        // Neither does a Xiaomi with its battery limits: it has its own, which it keeps to itself.
+        if (step.allowed(this) == null || (step == SetupStep.BATTERY && KeepGoing.xiaomi(store))) store.set(step.seen(), true);
         waitingFor = step;
         waitUntil = System.currentTimeMillis() + 3 * 60_000;
         handler.postDelayed(whenAllowed, 500);
         if (step == SetupStep.BATTERY) {
-            open(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", getPackageName(), null)));
+            Intent limits = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", getPackageName(), null));
+            try {
+                // By name: some phones have a second app for this, and then ask which one to use.
+                startActivity(new Intent(limits).setPackage("com.android.settings"));
+            } catch (ActivityNotFoundException | SecurityException e) {
+                open(limits);
+            }
         } else if (step == SetupStep.POPUP) {
             try {
                 startActivity(new Intent("miui.intent.action.APP_PERM_EDITOR").setPackage("com.miui.securitycenter").putExtra("extra_pkgname", getPackageName()));
@@ -567,16 +656,6 @@ public class BlockingActivity extends Activity {
     }
 
     // ---- Permissions ----
-
-    private void askAccessibility() {
-        new AlertDialog.Builder(this)
-                .setTitle("What Studenv can see")
-                .setMessage(PRIVACY)
-                .setPositiveButton("Continue", (d, w) -> openAccessibility())
-                .setNegativeButton("Not now", (d, w) -> startAfter = 0)
-                .setOnCancelListener(d -> startAfter = 0)
-                .show();
-    }
 
     private void openAccessibility() {
         awaited = true;
@@ -621,7 +700,8 @@ public class BlockingActivity extends Activity {
 
     private interface Adder { boolean add(String typed); }
 
-    private void addBox(LinearLayout into, String hint, Adder adder) {
+    /** show: draws the list again. The box itself stays, so the keyboard does too and the next name can follow. */
+    private void addBox(LinearLayout into, String hint, Adder adder, Runnable show) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         EditText field = field(hint);
@@ -630,7 +710,8 @@ public class BlockingActivity extends Activity {
             String typed = field.getText().toString().trim();
             if (typed.isEmpty() || !adder.add(typed)) return;
             field.setText("");
-            changed();
+            apply();
+            show.run();
         };
         field.setImeOptions(EditorInfo.IME_ACTION_DONE);
         field.setOnEditorActionListener((v, action, event) -> { submit.run(); return true; });

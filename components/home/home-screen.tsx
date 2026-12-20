@@ -6,7 +6,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import useSWR from "swr";
 import toast from "react-hot-toast";
-import { ArrowRight, ChevronLeft, ChevronRight, Clock, Flame, Moon, Play, Sun } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, Clock, Flame, Moon, Pause, Play, Sun } from "lucide-react";
+import { useDashboardNavigation } from "@/app/(dashboard)/dashboard-navigation";
 import { FocusClock } from "@/components/shell/focus-clock";
 import { PageLoader } from "@/components/ui/page-loader";
 import { TaskCheck } from "@/components/ui/task-check";
@@ -154,6 +155,7 @@ const taskDetail = (task: HomeTask) =>
 /** Home answers: what needs attention, and what should I do now? The Planner holds the rest. */
 export function HomeScreen() {
   const router = useRouter();
+  const { openScreen, openLink } = useDashboardNavigation();
   const viewer = useSWR("/api/dashboard", viewerFetcher);
   const tasks = usePlannerTasks<HomeTask>();
   const pages = useSWR<Array<{ id: string; title: string; updatedAt: string }>>("/api/notes", dataFetcher);
@@ -212,9 +214,15 @@ export function HomeScreen() {
     }
   }
 
-  function start(task: HomeTask) {
-    if (!prepareFocusOnTask(task)) toast("A focus session is already running.");
-    router.push("/dashboard/focus");
+  /** Starts the timer, and shows it. */
+  function start(task: HomeTask | null) {
+    const focus = useFocusStore.getState();
+    if (task ? !prepareFocusOnTask(task) : focus.activeSession) toast("A focus session is already running.");
+    else {
+      if (useFocusStore.getState().selectedType !== "focus") focus.switchType("focus");
+      focus.startTimer();
+    }
+    openScreen("/dashboard/focus");
   }
 
   const name = viewer.data?.viewer?.firstName;
@@ -249,7 +257,7 @@ export function HomeScreen() {
         <div className={styles.sectionHead}>
           <h2 id="homeToday">Today</h2>
           {overdue.count > 0 ? (
-            <Link href="/dashboard/planner" className={styles.oldChip}>
+            <Link href="/dashboard/planner" onClick={(event) => openLink(event, "/dashboard/planner")} className={styles.oldChip}>
               <Clock size={13} aria-hidden="true" />
               {overdue.count} old task{overdue.count === 1 ? "" : "s"}
               <ArrowRight size={13} aria-hidden="true" />
@@ -281,23 +289,23 @@ export function HomeScreen() {
         ) : (
           <div className={styles.card}>
             <p className={styles.quiet}>Nothing is due today.</p>
-            <Link href="/dashboard/planner?plan=1" className={styles.plain}>Plan my day</Link>
+            <Link href="/dashboard/planner?plan=1" onClick={(event) => openLink(event, "/dashboard/planner?plan=1")} className={styles.plain}>Plan my day</Link>
           </div>
         )}
       </section>
 
       <div className={styles.hero}>
         {session ? (
-          <Link href="/dashboard/focus" className={styles.lock}>
+          <Link href="/dashboard/focus" className={styles.lock} onClick={(event) => openLink(event, "/dashboard/focus")}>
             <small>{paused ? "Focus paused" : "In focus"} · {session.goal}</small>
             <strong>
               <FocusClock /> left
             </strong>
             <TimerArt />
-            <i aria-hidden="true"><Play size={22} /></i>
+            <i aria-hidden="true">{paused ? <Pause size={22} /> : <ArrowRight size={22} />}</i>
           </Link>
         ) : (
-          <button type="button" className={styles.lock} onClick={() => (next ? start(next) : router.push("/dashboard/focus"))}>
+          <button type="button" className={styles.lock} onClick={() => start(next)}>
             <small>{next ? next.title : "Focus session"}</small>
             <strong>Start focus</strong>
             <TimerArt />
@@ -305,7 +313,7 @@ export function HomeScreen() {
           </button>
         )}
 
-        <Link href="/dashboard/planner" className={styles.week} aria-label="Your study progress. Opens the Planner.">
+        <Link href="/dashboard/planner" onClick={(event) => openLink(event, "/dashboard/planner")} className={styles.week} aria-label="Your study progress. Opens the Planner.">
           <span className={styles.weekHead}>
             <b>
               <Flame size={22} aria-hidden="true" />

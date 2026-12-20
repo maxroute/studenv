@@ -47,6 +47,7 @@ export function Providers({ children, session }: PropsWithChildren<{ session?: S
         <MessageAlerts />
         <Toaster
           position="bottom-right"
+          containerClassName="sb-toaster"
           toastOptions={{
             className: "sb-toast",
             style: {

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, Pause, Play, RotateCcw } from "lucide-react";
+import { useDashboardNavigation } from "@/app/(dashboard)/dashboard-navigation";
 import { ClockDigits } from "@/components/ui/clock-digits";
 import { SESSION_LABELS, useFocusStore } from "@/hooks/useFocusStore";
 import { clockTime } from "@/lib/client/shell-nav";
@@ -9,6 +10,7 @@ import styles from "./planner-focus-card.module.css";
 
 /** The running Focus session, seen from the Planner. The same timer as the Focus page. */
 export function PlannerFocusCard() {
+  const { openLink } = useDashboardNavigation();
   const session = useFocusStore((state) => state.activeSession);
   const timeLeft = useFocusStore((state) => state.displayTimeLeft);
   const paused = Boolean(session?.pausedAt);
@@ -21,7 +23,7 @@ export function PlannerFocusCard() {
     <section className={styles.card} aria-labelledby="plannerFocus">
       <div className={styles.head}>
         <h2 id="plannerFocus">{`${SESSION_LABELS[session.type]}${paused ? " · paused" : ""}`}</h2>
-        <Link href="/dashboard/focus">
+        <Link href="/dashboard/focus" onClick={(event) => openLink(event, "/dashboard/focus")}>
           Open Focus <ArrowRight size={13} aria-hidden="true" />
         </Link>
       </div>

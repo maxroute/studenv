@@ -393,7 +393,7 @@ export function ReminderManager() {
             animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
             exit={{ opacity: 0, x: 100, scale: 0.9 }}
             transition={{ type: "spring", stiffness: 300, damping: 25 }}
-            className={`fixed bottom-6 right-6 z-[9999] w-[340px] rounded-[14px] border bg-[#1b1b16] p-[15px] shadow-2xl ${getPriorityColor(activeReminder.priority)}`}
+            className={`fixed bottom-6 right-6 z-[9999] w-[340px] max-md:bottom-[calc(76px+env(safe-area-inset-bottom))] max-md:left-3 max-md:right-3 max-md:w-auto rounded-[14px] border bg-[#1b1b16] p-[15px] shadow-2xl ${getPriorityColor(activeReminder.priority)}`}
           >
             <div className="flex mb-3.5 items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
