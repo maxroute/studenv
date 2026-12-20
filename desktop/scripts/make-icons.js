@@ -134,7 +134,7 @@ app.whenReady().then(async () => {
   // For the desktop app's own loading and offline pages.
   write("desktop/assets/mark.svg", svg(282, 282, mark(141, 141, 262)));
 
-  // Android launcher icons and splash.
+  // Android launcher icons.
   const densities = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
   for (const [name, factor] of Object.entries(densities)) {
     const res = `android/app/src/main/res/mipmap-${name}`;
@@ -142,8 +142,6 @@ app.whenReady().then(async () => {
     // Adaptive icon front layer: 108dp, of which the middle 66dp is always visible.
     const front = 108 * factor;
     write(`${res}/ic_launcher_foreground.png`, await render(window, svg(front, front, mark(front / 2, front / 2, front * 0.48)), front, front));
-    const side = 160 * factor;
-    write(`android/app/src/main/res/drawable-${name}/splash.png`, await render(window, splash(side, side), side, side));
   }
   // Google Play and download pages want a 512 square.
   write("android/store-icon-512.png", await png(512, SQUARE));

@@ -112,6 +112,11 @@ textarea {
   background: var(--muted2);
 }
 
+/* Above the phone's tab bar, so a message never covers it. */
+@media (max-width: 767px) {
+  .sb-toaster { bottom: calc(76px + env(safe-area-inset-bottom)) !important; }
+}
+
 .sb-toast {
   border-radius: 10px;
 }

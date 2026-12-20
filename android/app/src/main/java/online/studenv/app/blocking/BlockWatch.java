@@ -19,12 +19,14 @@ public class BlockWatch extends BroadcastReceiver {
     private static final String CHANNEL = "blocking";
     private static final int NOTE = 1;
     private static final long EVERY_MS = 5 * 60_000;
-    /** With no block on, only the pause or all-day Shorts blocking can stop: no need to wake the phone. */
+    /** With no block on, only what a switch does all day can stop: no need to wake the phone. */
     private static final long ALL_DAY_MS = 60 * 60_000;
 
     @Override
     public void onReceive(Context context, Intent intent) {
         look(context);
+        BlockKeeper.match(context, new BlockStore(context));
+        AppBlockerService.revive(context);
     }
 
     /** Checks now, and again later for as long as there is something to check. */
@@ -33,6 +35,7 @@ public class BlockWatch extends BroadcastReceiver {
         AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         PendingIntent again = PendingIntent.getBroadcast(context, 0, new Intent(context, BlockWatch.class), PendingIntent.FLAG_IMMUTABLE);
         NotificationManager notes = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        store.handOver();
         long left = store.left();
         boolean block = left > 0;
         if (!block && !store.allDay()) {

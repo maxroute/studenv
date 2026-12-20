@@ -5,7 +5,7 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { AppWindow, Bell, Globe, Smartphone, Timer, X } from "lucide-react";
 import { useBlocking } from "@/hooks/use-blocking";
-import { isAndroidBrowser, isAppleMobile, type BlockingConfig } from "@/lib/desktop/blocking";
+import { androidBlockingLink, isAndroidBrowser, isAppleMobile, type BlockingConfig } from "@/lib/desktop/blocking";
 import styles from "./blocking-screen.module.css";
 
 const LENGTHS = [25, 50, 90];
@@ -67,7 +67,7 @@ export function BlockingScreen() {
             <div>
               <strong>Open blocking in the Studenv app</strong>
               <p>The Android app blocks the apps, websites, words, Shorts and Reels you choose, can pause you before an app opens, and holds notifications while a block lasts.</p>
-              <a className={styles.go} href="intent://block#Intent;scheme=studenv;package=online.studenv.app;end">Open blocking settings</a>
+              <a className={styles.go} href={androidBlockingLink(window.location.origin)}>Open blocking settings</a>
             </div>
           </section>
         ) : isAppleMobile() ? (

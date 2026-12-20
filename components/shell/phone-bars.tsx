@@ -67,7 +67,7 @@ export function PhoneTabBar({ onNavigate }: { onNavigate?: ShellNavigate }) {
     <div className="shell-phone-bottom">
       {/* Home and Focus already show the time on the page itself. */}
       {focusRunning && place !== "focus" && place !== "home" ? (
-        <Link href="/dashboard/focus" className="shell-focus-strip">
+        <Link href="/dashboard/focus" className="shell-focus-strip" onClick={onNavigate ? (event) => onNavigate(event, "/dashboard/focus") : undefined}>
           <Timer size={14} aria-hidden="true" />
           <span>Focus session</span>
           <FocusClock />

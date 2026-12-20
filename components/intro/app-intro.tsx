@@ -15,7 +15,7 @@ const HANDOVER_MS = 200;
 const STILL_MS = 900;
 /** The height of one rolling word, in em. The same as in the styles. */
 const WORD_LINE = 1.3;
-const MAIN_SCREENS = ["/dashboard", "/shelf", "/dashboard/planner", "/dashboard/groups"];
+const MAIN_SCREENS = ["/dashboard", "/shelf", "/dashboard/planner", "/dashboard/focus", "/dashboard/groups"];
 
 /** Stays set until the page is reloaded, so moving between the app's sections doesn't replay it. */
 let played = false;
@@ -27,9 +27,25 @@ function useOncePerLoad() {
 }
 
 /** Plays each time the signed-in app is opened or reloaded, while its data loads. */
-export function AppIntro() {
+export function AppIntro({ playedByApp = false }: { playedByApp?: boolean }) {
   const { active, finish } = useOncePerLoad();
+  if (playedByApp) return <Preload />;
   return active ? <SignedInIntro onDone={finish} /> : null;
+}
+
+/** The Android app has played the opening already: only the loading behind it is left to do. */
+function Preload() {
+  useMainScreens();
+  return null;
+}
+
+/** Loads the main screens ahead, so that going to one is immediate. True once Home's data is in. */
+function useMainScreens(): boolean {
+  const router = useRouter();
+  useEffect(() => {
+    for (const screen of MAIN_SCREENS) router.prefetch(screen);
+  }, [router]);
+  return useIntroPreload();
 }
 
 /** The same on the public home page, where there is no data to wait for. */
@@ -39,12 +55,7 @@ export function PublicIntro() {
 }
 
 function SignedInIntro({ onDone }: { onDone: () => void }) {
-  const router = useRouter();
-  const ready = useIntroPreload();
-
-  useEffect(() => {
-    for (const screen of MAIN_SCREENS) router.prefetch(screen);
-  }, [router]);
+  const ready = useMainScreens();
 
   return <Intro ready={ready} onDone={onDone} />;
 }

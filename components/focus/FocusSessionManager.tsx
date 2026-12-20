@@ -135,7 +135,7 @@ export function FocusSessionManager() {
     completionProcessed.current = true;
 
     // Play alert sound
-    playCompletionAlert();
+    if (!pendingCompletion.late) playCompletionAlert();
 
     // Persist to server
     void persistSessionToServer({
@@ -168,7 +168,9 @@ export function FocusSessionManager() {
 
     // Toast notification
     const wasType = pendingCompletion.type;
-    if (wasType === "focus") {
+    if (pendingCompletion.late) {
+      // Over before Studenv was opened: it counts, but there is nothing to announce.
+    } else if (wasType === "focus") {
       const state = useFocusStore.getState();
       const nextIsLong = state.selectedType === "longBreak";
       toast.success(
@@ -182,7 +184,9 @@ export function FocusSessionManager() {
 
     // Auto-start next session if configured
     const state = useFocusStore.getState();
-    if (wasType === "focus" && state.autoStartBreaks) {
+    if (pendingCompletion.late) {
+      // Nor anything to start.
+    } else if (wasType === "focus" && state.autoStartBreaks) {
       setTimeout(() => useFocusStore.getState().startTimer(), 50);
     } else if (wasType !== "focus" && state.autoStartFocus) {
       setTimeout(() => useFocusStore.getState().startTimer(), 50);

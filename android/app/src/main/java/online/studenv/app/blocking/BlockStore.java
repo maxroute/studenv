@@ -7,30 +7,30 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 /** What the person chose, kept on this phone only. Everything starts off. */
 final class BlockStore {
-    static final String APPS = "appsOn";
-    static final String SITES = "sitesOn";
     static final String ADULT = "adultOn";
     static final String OTHER_BROWSERS = "otherBrowsersOn";
     static final String SHORTS = "shortsOn";
-    static final String SHORTS_ALWAYS = "shortsAlways";
     static final String PAUSE = "pauseOn";
     static final String NOTIFICATIONS = "notificationsOn";
     static final String TEXTS_THROUGH = "textsThrough";
     static final String WARN = "warnOn";
+
+    /** Stay out of the recent apps while blocking is on. */
+    static final String HIDE = "hideFromRecents";
+
+    /** A focus session on the website starts a block too. */
+    static final String WITH_FOCUS = "withFocusOn";
 
     static final String LIST_APPS = "packages";
     static final String LIST_PAUSED = "pausedPackages";
     static final String LIST_SITES = "sites";
     static final String LIST_WORDS = "words";
     static final String LIST_ALLOWED = "allowedSites";
-    /** Browsers whose address bar has been read at least once on this phone. */
-    static final String LIST_READ = "readBrowsers";
-    /** Apps where a short video has been recognised at least once on this phone. */
-    static final String LIST_SHORTS_SEEN = "shortsSeen";
 
     private final Context context;
     private final SharedPreferences prefs;
@@ -40,20 +40,28 @@ final class BlockStore {
         prefs = context.getSharedPreferences("blocking", Context.MODE_PRIVATE);
     }
 
-    boolean on(String key) { return prefs.getBoolean(key, TEXTS_THROUGH.equals(key)); }
+    boolean on(String key) {
+        return prefs.getBoolean(key, TEXTS_THROUGH.equals(key) || (HIDE.equals(key) && KeepGoing.hides(context, this)));
+    }
+    /** Who made this phone. Only the test on the emulator ever saves another answer. */
+    String maker() { return prefs.getString("maker", Build.MANUFACTURER).toLowerCase(Locale.ROOT); }
     void set(String key, boolean on) { prefs.edit().putBoolean(key, on).apply(); }
 
     Set<String> list(String key) { return new HashSet<>(prefs.getStringSet(key, Collections.<String>emptySet())); }
     void add(String key, String value) { Set<String> all = list(key); if (all.add(value)) prefs.edit().putStringSet(key, all).apply(); }
     void remove(String key, String value) { Set<String> all = list(key); if (all.remove(value)) prefs.edit().putStringSet(key, all).apply(); }
 
-    boolean blocksApps() { return on(APPS) && !list(LIST_APPS).isEmpty(); }
-    boolean blocksSites() { return on(SITES) && (on(ADULT) || !list(LIST_SITES).isEmpty() || !list(LIST_WORDS).isEmpty()); }
+    /** Choosing something is all it takes: the block starts with a tap on its length. */
+    boolean blocksApps() { return !list(LIST_APPS).isEmpty(); }
+    boolean blocksSites() { return !list(LIST_SITES).isEmpty() || !list(LIST_WORDS).isEmpty(); }
     boolean pauses() { return on(PAUSE) && !list(LIST_PAUSED).isEmpty(); }
     /** What a timed block does that needs the phone's Accessibility permission. */
-    boolean needsWatching() { return blocksApps() || blocksSites() || on(SHORTS); }
-    /** What needs it even without a block. */
-    boolean allDay() { return pauses() || (on(SHORTS) && on(SHORTS_ALWAYS)); }
+    boolean needsWatching() { return blocksApps() || blocksSites(); }
+    /** What works from the moment its switch is on, with or without a block, and needs it too. */
+    boolean allDay() { return pauses() || on(SHORTS) || on(ADULT); }
+
+    /** Something is on that only works while the phone lets Studenv watch. */
+    boolean wantsWatching() { return allDay() || (active() && needsWatching()); }
 
     boolean active() { return left() > 0; }
 
@@ -69,10 +77,12 @@ final class BlockStore {
     }
 
     /** A block always has an end. */
-    void start(int minutes) {
-        long length = minutes * 60_000L;
+    void start(int minutes) { start(minutes * 60_000L, false); }
+
+    private void start(long length, boolean byFocus) {
         prefs.edit()
                 .putLong("length", length)
+                .putBoolean("byFocus", byFocus)
                 .putLong("until", System.currentTimeMillis() + length)
                 .putLong("runningEnd", SystemClock.elapsedRealtime() + length)
                 .putLong("phoneStart", phoneStart())
@@ -80,6 +90,30 @@ final class BlockStore {
                 .apply();
     }
     void stop() { prefs.edit().putLong("until", 0L).apply(); }
+
+    /** The website's focus session: how long it still runs, or 0 when it is paused or over. */
+    void focus(long left) {
+        prefs.edit().putLong("focusUntil", left > 0 ? System.currentTimeMillis() + left : 0).apply();
+        boolean ours = prefs.getBoolean("byFocus", false);
+        // A block the person started themselves is never changed from here.
+        if (active() && !ours) return;
+        if (left > 0 && on(WITH_FOCUS) && needsWatching()) start(left, true);
+        else if (left <= 0 && ours) stop();
+    }
+    /**
+     * A block that has run out makes place for the focus session that is still running, if that
+     * is to block too. One the person stopped has no end any more ("until" is 0) and stays stopped.
+     */
+    void handOver() {
+        long left = focusLeft();
+        if (left > 0 && on(WITH_FOCUS) && needsWatching() && prefs.getLong("until", 0L) > 0 && !active()) start(left, true);
+    }
+
+    /** Milliseconds left of the website's focus session; never more than one can last. */
+    long focusLeft() {
+        long left = prefs.getLong("focusUntil", 0L) - System.currentTimeMillis();
+        return left > 0 && left <= 4 * 60 * 60_000L ? left : 0;
+    }
 
     /** True the first time in each block, so a warning is never repeated. */
     boolean firstWarning() {

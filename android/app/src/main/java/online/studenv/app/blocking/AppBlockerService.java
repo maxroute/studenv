@@ -3,12 +3,12 @@ package online.studenv.app.blocking;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
@@ -16,6 +16,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Browser;
 import android.view.Gravity;
@@ -23,13 +24,15 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
-import android.widget.TextView;
+import online.studenv.app.StudenvActivity;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.text.DateFormat;
 import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -46,8 +49,22 @@ import java.util.Set;
  */
 public class AppBlockerService extends AccessibilityService {
     private static final long CARD_MS = 1500;
+    /** With buttons on it, long enough to read and tap one. */
+    private static final long CARD_BUTTONS_MS = 5000;
     private static final long LOOK_GAP_MS = 200;
+    private static final long EAGER_MS = 50;
+    private static final int EAGER_LOOKS = 20;
+    /** How often to look anyway while a browser or a short-video app is open: not every change is reported. */
+    private static final long LOOK_ANYWAY_MS = 600;
+    /** The most parts of a screen to go through when looking for one without a name. */
+    private static final int MOST_PARTS = 800;
     private static final long RETRY_MS = 1000;
+    /** How often to look whether a blocked page has opened, and for how long at least and at most. */
+    private static final long OPENING_MS = 300;
+    private static final long OPENING_LEAST_MS = 600;
+    private static final long OPENING_MOST_MS = 6000;
+    /** After a tap, when the blocked thing is already on its way out. */
+    private static final long SOON_MS = 250;
     /** Step out by now even if the card hasn't been drawn. */
     private static final long DRAW_LIMIT_MS = 500;
     /** Coming back to an app this soon doesn't pause it again. */
@@ -55,6 +72,26 @@ public class AppBlockerService extends AccessibilityService {
 
     /** Null while the phone isn't running the service, whatever its settings say. */
     static AppBlockerService running;
+
+    /** What the last look at each app came to, for "Something not blocked?". Kept in memory only, with no addresses in it. */
+    static final Map<String, String> LAST_LOOK = new HashMap<>();
+
+    /**
+     * Brings the service back where the phone ended it and won't start it again itself. Its
+     * permission is still on then and Android still holds its place, so starting it is enough.
+     */
+    static void revive(Context context) {
+        if (running != null || !Phone.watchingAllowed(context) || !new BlockStore(context).wantsWatching()) return;
+        try {
+            context.startService(new Intent(context, AppBlockerService.class));
+        } catch (RuntimeException e) {
+            // Not allowed from the background just now: the next time Studenv opens.
+        }
+    }
+
+    private static void note(String app, String what) {
+        LAST_LOOK.put(app, DateFormat.getTimeInstance(DateFormat.MEDIUM).format(new Date()) + ", " + what);
+    }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private BlockStore store;
@@ -70,9 +107,15 @@ public class AppBlockerService extends AccessibilityService {
     private Set<String> adultSites;
     private boolean closingForGood = false;
     private boolean lookDue = false;
+    /** Looks still to come in quick succession, after a blocked app said that it is opening. */
+    private int eager = 0;
 
-    private TextView card;
+    private BlockedScreen card;
+    private String cardTitle;
     private long cardSince = 0;
+    private long cardFor = CARD_MS;
+    /** What a tapped button does, once nothing blocked is left behind the card. */
+    private Runnable tapped;
     /** Bounds the card covers; null for the whole screen. */
     private Rect cardBounds;
 
@@ -80,6 +123,15 @@ public class AppBlockerService extends AccessibilityService {
     private int tries = 0;
     /** A browser we left while its tab still showed a blocked page. */
     private String stuckBrowser;
+    /** The blocked page on screen now was met with Back, not found again in a browser we had left. */
+    private boolean backFirst = true;
+    /** Waiting behind the card for that page to open: see hasOpened. */
+    private boolean opening = false;
+    private long openingSince = 0;
+    /** The title of the last page that wasn't blocked, and whether an address has been typed since. */
+    private String pageBefore = "";
+    private boolean typed = false;
+    private long nextLook = RETRY_MS;
     /** An app we left while it still showed a short video, so it will open there again. */
     private String stuckShorts;
 
@@ -90,6 +142,7 @@ public class AppBlockerService extends AccessibilityService {
     private final Map<String, Long> leftAt = new HashMap<>();
 
     private final Runnable look = this::look;
+    private final Runnable lookAnyway = this::look;
     private final Runnable refresh = this::refresh;
 
     /** What was found on screen, and where. */
@@ -99,6 +152,8 @@ public class AppBlockerService extends AccessibilityService {
         AccessibilityWindowInfo window;
         boolean site;
         boolean shortVideo;
+        /** Blocked by a switch, not by the block that is running: no time left to show. */
+        boolean always;
     }
 
     private static final class Screen {
@@ -109,9 +164,18 @@ public class AppBlockerService extends AccessibilityService {
         boolean pages;
     }
 
+    /** Only revive starts it this way. Once Android has connected it, or hasn't, it needn't stay started. */
+    @Override
+    public int onStartCommand(Intent intent, int flags, int id) {
+        handler.postDelayed(this::stopSelf, 5000);
+        return START_NOT_STICKY;
+    }
+
     @Override
     protected void onServiceConnected() {
         running = this;
+        // Back to where the person was, so they needn't find the way themselves.
+        BlockingActivity.comeBack(this);
         store = new BlockStore(this);
         refresh();
     }
@@ -119,15 +183,18 @@ public class AppBlockerService extends AccessibilityService {
     /** Takes in changed choices, and listens for no more than the current block needs. */
     void refresh() {
         handler.removeCallbacks(refresh);
+        store.handOver();
+        KeepGoing.apply(this);
         long left = store.left();
         blockOn = left > 0;
         boolean sites = blockOn && store.blocksSites();
         boolean apps = blockOn && store.blocksApps();
-        shorts = store.on(BlockStore.SHORTS) && (blockOn || store.on(BlockStore.SHORTS_ALWAYS));
+        shorts = store.on(BlockStore.SHORTS);
+        boolean adult = store.on(BlockStore.ADULT);
 
         blockedApps = new HashSet<>();
         if (apps) blockedApps.addAll(store.list(BlockStore.LIST_APPS));
-        if (sites && store.on(BlockStore.OTHER_BROWSERS)) {
+        if ((sites || adult) && store.on(BlockStore.OTHER_BROWSERS)) {
             Set<String> unreadable = Phone.browsers(this);
             unreadable.removeAll(Phone.BROWSERS.keySet());
             blockedApps.addAll(unreadable);
@@ -137,14 +204,14 @@ public class AppBlockerService extends AccessibilityService {
         blockedApps.removeAll(open);
         pausedApps.removeAll(open);
 
-        if (sites && store.on(BlockStore.ADULT) && adultSites == null) adultSites = readAdultSites();
-        if (!sites) adultSites = null;
+        if (adult && adultSites == null) adultSites = readAdultSites();
+        if (!adult) adultSites = null;
         rules = null;
-        if (sites || shorts) {
+        if (sites || shorts || adult) {
             Set<String> blockedSites = sites ? store.list(BlockStore.LIST_SITES) : new HashSet<>();
             if (shorts) blockedSites.addAll(ShortVideos.SITES);
             rules = new WebRules(blockedSites, sites ? store.list(BlockStore.LIST_WORDS) : Collections.<String>emptySet(),
-                    store.list(BlockStore.LIST_ALLOWED), sites && store.on(BlockStore.ADULT) ? adultSites : null);
+                    store.list(BlockStore.LIST_ALLOWED), adult ? adultSites : null);
         }
 
         busy = apps || rules != null || !blockedApps.isEmpty() || !pausedApps.isEmpty();
@@ -157,6 +224,7 @@ public class AppBlockerService extends AccessibilityService {
             lookSoon(0);
         } else {
             handler.removeCallbacks(look);
+            handler.removeCallbacks(lookAnyway);
             lookDue = false;
             hideCard();
             hidePause();
@@ -170,8 +238,11 @@ public class AppBlockerService extends AccessibilityService {
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
                 | (busy ? AccessibilityEvent.TYPE_WINDOWS_CHANGED : 0)
                 | (pages ? AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED : 0);
-        info.flags = (busy ? AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS : 0)
-                | (rules != null ? AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS : 0);
+        // Apps mark parts of their screens "not important", and Android then keeps quiet about
+        // them: without that flag, going from YouTube's Home to Shorts can pass unnoticed.
+        info.flags = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
         // No delay for apps opening; a little for pages, which change constantly.
         info.notificationTimeout = pages ? 50 : 0;
         setServiceInfo(info);
@@ -197,9 +268,12 @@ public class AppBlockerService extends AccessibilityService {
             if (!lookDue) lookSoon(LOOK_GAP_MS);
             return;
         }
-        // An app's window can be listed a moment after it says it has opened.
+        // An app's window can be listed a moment after it says it has opened: one that is
+        // blocked is then looked for again and again, so that it is hardly seen.
+        String app = String.valueOf(event.getPackageName());
+        if (blockedApps.contains(app) || pausedApps.contains(app)) eager = EAGER_LOOKS;
         if (tries == 0) look();
-        if (tries == 0) lookSoon(LOOK_GAP_MS);
+        if (tries == 0) lookSoon(eager > 0 ? EAGER_MS : LOOK_GAP_MS);
     }
 
     private void lookSoon(long delay) {
@@ -210,13 +284,15 @@ public class AppBlockerService extends AccessibilityService {
 
     private void look() {
         handler.removeCallbacks(look);
+        handler.removeCallbacks(lookAnyway);
         lookDue = false;
         if (store == null || !busy) return;
         if (blockOn && !store.active()) {
             refresh();
             return;
         }
-        Screen screen = onCallOrAlarm() ? new Screen() : read();
+        boolean handsOff = onCallOrAlarm();
+        Screen screen = handsOff ? new Screen() : read();
         Found found = screen.blocked;
         if (screen.pages != hearingPages) {
             listen(screen.pages);
@@ -224,19 +300,39 @@ public class AppBlockerService extends AccessibilityService {
             if (screen.pages && found == null) lookSoon(LOOK_GAP_MS);
         }
         if (found != null) {
+            eager = 0;
             hidePause();
             tries++;
+            nextLook = RETRY_MS;
             if (found.shortVideo) leaveShorts(found);
             else if (found.site) leaveSite(found);
             else leaveApp(found);
-            lookSoon(RETRY_MS);
+            lookSoon(nextLook);
             return;
         }
+        // With the screen off there is nothing to see; waking it is reported.
+        if (handsOff || (screen.pages && ((PowerManager) getSystemService(POWER_SERVICE)).isInteractive())) {
+            handler.postDelayed(lookAnyway, handsOff ? 3 * LOOK_ANYWAY_MS : LOOK_ANYWAY_MS);
+        }
+        // Still on screen after stepping back, so Back worked. The address can't tell: a new tab has none.
+        if (tries > 0 && stuckBrowser != null && screen.apps.contains(stuckBrowser)) stuckBrowser = null;
         tries = 0;
-        long shown = SystemClock.uptimeMillis() - cardSince;
-        if (card != null && shown < CARD_MS) lookSoon(CARD_MS - shown);
-        else hideCard();
+        long rest = cardFor - (SystemClock.uptimeMillis() - cardSince);
+        Runnable then = tapped;
+        // Looks again on the way, so that a call is never kept waiting behind the card.
+        if (then != null && !handsOff) {
+            tapped = null;
+            then.run();
+        } else if (card != null && rest > 0 && !handsOff) {
+            lookSoon(Math.min(rest, LOOK_ANYWAY_MS));
+        } else {
+            hideCard();
+        }
         pauseIfNeeded(screen.apps);
+        if (eager > 0) {
+            eager--;
+            if (!lookDue) lookSoon(EAGER_MS);
+        }
     }
 
     // ---- The pause ----
@@ -276,7 +372,7 @@ public class AppBlockerService extends AccessibilityService {
     /** Leaves the short video, not the app: back to where it was opened, or to another tab. */
     private void leaveShorts(Found found) {
         int step = tries;
-        showCard(found.label, null, () -> {
+        showCard(found.app, found.label, found.always, null, () -> {
             if (step == 1 && !found.app.equals(stuckShorts)) {
                 // Usually lands on the app's own feed. If that closes the app instead, it
                 // will open at the same video again: remember that.
@@ -324,7 +420,7 @@ public class AppBlockerService extends AccessibilityService {
         // Back returns to where the app was opened from; Home is for one that keeps coming back.
         // A small window that survives both stays covered until it is closed.
         int step = tries;
-        showCard(found.label + " is blocked", step <= 2 ? null : bounds, () -> {
+        showCard(found.app, found.label + " is blocked", found.always, step <= 2 ? null : bounds, () -> {
             if (isPictureInPicture(found.window)) {
                 AccessibilityNodeInfo root = found.window.getRoot();
                 if (root != null) root.performAction(AccessibilityNodeInfo.ACTION_DISMISS);
@@ -336,37 +432,89 @@ public class AppBlockerService extends AccessibilityService {
         });
     }
 
+    /** Back to the page the person came from. Only when Back can't do that is something else opened in its place. */
     private void leaveSite(Found found) {
-        int step = tries;
-        showCard(found.label, null, () -> {
-            if (step == 1 && !found.app.equals(stuckBrowser)) {
-                // Usually lands on the page the link was on. If that closes the browser
-                // instead, the blocked page is still in its tab: remember that.
+        if (tries == 1) {
+            backFirst = !found.app.equals(stuckBrowser);
+            opening = backFirst;
+            openingSince = SystemClock.uptimeMillis();
+        }
+        if (opening) {
+            if (!hasOpened(found)) {
+                tries = 1;
+                nextLook = OPENING_MS;
+                showCard(found.app, found.label, found.always, null, () -> {});
+                return;
+            }
+            opening = false;
+            typed = false;
+            tries = 2;
+        }
+        // Two tries with Back: the first can land on a page that only leads on to the blocked one.
+        int step = backFirst ? tries - 3 : tries;
+        showCard(found.app, found.label, found.always, null, () -> {
+            if (step <= 0) {
+                // If this closes the browser, the blocked page is still in its tab: remember that.
                 stuckBrowser = found.app;
                 performGlobalAction(GLOBAL_ACTION_BACK);
-            } else if (step <= 2) {
-                openBlockedPage(found.app);
-            } else if (step >= 4) {
+            } else if (step == 1) {
+                open(found.app, "about:blank");
+            } else if (step == 3) {
+                // A browser that doesn't take an empty page. This one has to load, so it comes last.
+                open(found.app, "https://" + WebRules.HOME + "/blocked.html");
+            } else if (step >= 5) {
                 performGlobalAction(GLOBAL_ACTION_HOME);
             }
         });
     }
 
-    /** A plain Studenv page, so the browser stays usable instead of being closed again and again. */
-    private void openBlockedPage(String browser) {
-        Intent page = new Intent(Intent.ACTION_VIEW, Uri.parse("https://" + WebRules.HOME + "/blocked.html"))
+    /**
+     * A browser shows a typed address while the page before it is still there. Back would
+     * then leave that page, or the browser, instead of the blocked one.
+     */
+    private boolean hasOpened(Found found) {
+        long waited = SystemClock.uptimeMillis() - openingSince;
+        if (waited < OPENING_LEAST_MS) return false;
+        if (waited >= OPENING_MOST_MS) return true;
+        String page = page(found.window.getRoot());
+        // Chrome and its relatives show no web page at all on a new tab.
+        if (page.isEmpty()) return !"url_bar".equals(Phone.BROWSERS.get(found.app));
+        // A link's address only shows once its page is there.
+        return !typed || !page.equals(pageBefore);
+    }
+
+    /** The title of the web page on screen, only to notice that it has changed; "" when there is no page. */
+    private static String page(AccessibilityNodeInfo root) {
+        ArrayDeque<AccessibilityNodeInfo> next = new ArrayDeque<>();
+        if (root != null) next.add(root);
+        for (int seen = 0; seen < MOST_PARTS && !next.isEmpty(); seen++) {
+            AccessibilityNodeInfo node = next.remove();
+            if ("android.webkit.WebView".contentEquals(String.valueOf(node.getClassName()))) return "page " + node.getText();
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) next.add(child);
+            }
+        }
+        return "";
+    }
+
+    /** Puts another page in front, so the browser stays usable instead of being closed again and again. */
+    private void open(String browser, String address) {
+        Intent page = new Intent(Intent.ACTION_VIEW, Uri.parse(address))
                 .setPackage(browser)
                 .putExtra(Browser.EXTRA_APPLICATION_ID, getPackageName())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             startActivity(page);
         } catch (ActivityNotFoundException | SecurityException e) {
-            performGlobalAction(GLOBAL_ACTION_HOME);
+            // The next try opens something else, or goes Home.
         }
     }
 
     /** The apps on screen (full, split, floating or picture-in-picture), and the first blocked thing there. */
     private Screen read() {
+        // Never an old picture of the screen.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) clearCache();
         Screen screen = new Screen();
         for (AccessibilityWindowInfo window : getWindows()) {
             if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
@@ -393,8 +541,8 @@ public class AppBlockerService extends AccessibilityService {
                 if (app.equals(stuckShorts)) stuckShorts = null;
                 return null;
             }
-            store.add(BlockStore.LIST_SHORTS_SEEN, app);
             found.shortVideo = true;
+            found.always = true;
             found.label = ShortVideos.APPS.get(app).what + " blocked";
             return found;
         }
@@ -402,11 +550,15 @@ public class AppBlockerService extends AccessibilityService {
         String address = address(root, app);
         if (address == null) return null;
         WebRules.Match match = rules.check(address);
+        if (match != null) note(app, "site stopped");
         if (match == null) {
             if (app.equals(stuckBrowser)) stuckBrowser = null;
+            pageBefore = page(root);
+            typed = false;
             return null;
         }
         found.site = true;
+        found.always = match.kind == WebRules.Kind.ADULT || (shorts && ShortVideos.SITES.contains(match.what));
         found.label = match.kind == WebRules.Kind.SITE ? match.what + " is blocked"
                 : match.kind == WebRules.Kind.WORD ? "Blocked by your word \u201c" + match.what + "\u201d"
                 : "This site is blocked";
@@ -417,18 +569,25 @@ public class AppBlockerService extends AccessibilityService {
         Rect all = new Rect();
         root.getBoundsInScreen(all);
         Rect part = new Rect();
+        StringBuilder parts = new StringBuilder();
         for (String name : ShortVideos.APPS.get(app).players) {
             for (AccessibilityNodeInfo player : named(root, app, name)) {
+                player.getBoundsInScreen(part);
+                parts.append(' ').append(name).append(player.isVisibleToUser() ? " " : " hidden ")
+                        .append(part.width()).append('x').append(part.height()).append(';');
                 // Apps keep screens they have left around, unseen.
                 if (!player.isVisibleToUser()) continue;
-                player.getBoundsInScreen(part);
-                if (part.intersect(all) && ShortVideos.fills(part.width(), part.height(), all.width(), all.height())) return true;
+                if (part.intersect(all) && ShortVideos.fills(part.width(), part.height(), all.width(), all.height())) {
+                    note(app, "short video stopped");
+                    return true;
+                }
             }
         }
+        note(app, "no short video. Screen " + all.width() + "x" + all.height() + (parts.length() == 0 ? ", no player parts" : ":" + parts));
         if (!app.equals(ShortVideos.FACEBOOK)) return false;
         ArrayDeque<AccessibilityNodeInfo> next = new ArrayDeque<>();
         next.add(root);
-        for (int seen = 0; seen < 400 && !next.isEmpty(); seen++) {
+        for (int seen = 0; seen < MOST_PARTS && !next.isEmpty(); seen++) {
             AccessibilityNodeInfo node = next.remove();
             node.getBoundsInScreen(part);
             if (node.isVisibleToUser()
@@ -451,14 +610,25 @@ public class AppBlockerService extends AccessibilityService {
         AccessibilityNodeInfo bar = null;
         List<AccessibilityNodeInfo> bars = named(root, app, Phone.BROWSERS.get(app));
         if (!bars.isEmpty()) bar = bars.get(0);
-        if (bar == null) bar = barByName(root, new int[] {400});
-        if (bar == null || bar.isFocused()) return null;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bar.isShowingHintText()) return null;
+        if (bar == null) bar = barByName(root, new int[] {MOST_PARTS});
+        if (bar == null) {
+            note(app, "address bar not found");
+            return null;
+        }
+        if (bar.isFocused() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bar.isShowingHintText())) {
+            if (bar.isFocused()) typed = true;
+            else pageBefore = ""; // A new tab.
+            note(app, "address bar empty or being typed in");
+            return null;
+        }
         CharSequence text = bar.getText() != null ? bar.getText() : bar.getContentDescription();
-        if (text == null || text.length() == 0) return null;
+        if (text == null || text.length() == 0) {
+            note(app, "address bar has no text");
+            return null;
+        }
         // Firefox reads its bar out as "example.com. Search or enter address".
         String shown = bar.getText() != null ? text.toString() : text.toString().split("\\. ")[0];
-        if (WebRules.looksLikeSite(shown)) store.add(BlockStore.LIST_READ, app);
+        note(app, WebRules.looksLikeSite(shown) ? "site address read" : "address bar read, but it shows no site");
         return shown;
     }
 
@@ -525,37 +695,34 @@ public class AppBlockerService extends AccessibilityService {
      * Covers the screen (or a small window), then runs "after". The card has to be
      * drawn first: stepping out sooner shows the app closing, and the card late.
      */
-    private void showCard(String title, Rect bounds, Runnable after) {
-        if (card != null && (bounds == null ? cardBounds == null : bounds.equals(cardBounds))) {
+    private void showCard(String app, String title, boolean always, Rect bounds, Runnable after) {
+        if (card != null && title.equals(cardTitle) && (bounds == null ? cardBounds == null : bounds.equals(cardBounds))) {
+            if (tries == 1) cardSince = SystemClock.uptimeMillis();
             after.run();
             return;
         }
-        long since = card != null ? cardSince : SystemClock.uptimeMillis();
+        long since = card != null && tries > 1 ? cardSince : SystemClock.uptimeMillis();
         hideCard();
-        long minutes = (store.left() + 59_999) / 60_000;
+        Drawable icon = null;
+        try {
+            icon = getPackageManager().getApplicationIcon(app);
+        } catch (PackageManager.NameNotFoundException e) {
+            // Then Studenv's own.
+        }
+        // No time to give for what a switch blocks.
+        long minutes = always ? 0 : (store.left() + 59_999) / 60_000;
+        long focus = (store.focusLeft() + 59_999) / 60_000;
+        boolean buttons = (blockOn || focus > 0) && bounds == null;
         boolean[] done = {false};
         Runnable once = () -> {
             if (done[0] || !busy || (blockOn && !store.active())) return;
             done[0] = true;
             after.run();
         };
-        TextView view = new TextView(this) {
-            @Override
-            protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
-                // One frame later, when this one has reached the screen.
-                if (!done[0]) postOnAnimation(() -> handler.post(once));
-            }
-        };
-        // No time to give for what is blocked all day.
-        view.setText(minutes == 0 ? title : title + "\n" + minutes + (minutes == 1 ? " minute" : " minutes") + " left");
-        view.setTextColor(Color.WHITE);
-        view.setTextSize(bounds == null ? 22 : 14);
-        view.setGravity(Gravity.CENTER);
-        int pad = Math.round(16 * getResources().getDisplayMetrics().density);
-        view.setPadding(pad, pad, pad, pad);
-        view.setBackgroundColor(Color.rgb(12, 12, 11));
-        // Takes touches, so the app behind can't be used, but leaves the phone's own buttons and gestures alone.
+        BlockedScreen view = new BlockedScreen(this, title, icon,
+                focus > 0 ? minutes(focus) + " left in your focus session" : minutes == 0 ? null : minutes(minutes) + " left", bounds != null, once,
+                () -> tap(this::openStudenv), focus > 0, buttons ? () -> tap(this::hideCard) : null);
+        // Takes touches, so the app behind can't be used, but leaves the keys and gestures alone.
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 bounds == null ? WindowManager.LayoutParams.MATCH_PARENT : bounds.width(),
                 bounds == null ? WindowManager.LayoutParams.MATCH_PARENT : bounds.height(),
@@ -563,6 +730,7 @@ public class AppBlockerService extends AccessibilityService {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.OPAQUE);
+        if (bounds == null) cover(params);
         if (bounds != null) {
             params.gravity = Gravity.TOP | Gravity.LEFT;
             params.x = bounds.left;
@@ -575,12 +743,50 @@ public class AppBlockerService extends AccessibilityService {
             return;
         }
         card = view;
+        cardTitle = title;
         cardSince = since;
+        cardFor = buttons ? CARD_BUTTONS_MS : CARD_MS;
         cardBounds = bounds;
         handler.postDelayed(once, DRAW_LIMIT_MS);
     }
 
+    /** The whole screen, with the strips behind the camera and the phone's own buttons: no edge of the app stays in view. */
+    static void cover(WindowManager.LayoutParams params) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            params.setFitInsetsTypes(0);
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+    }
+
+    /** At once, or as soon as the blocked thing has been left: opening Studenv sooner would send Back to it. */
+    private void tap(Runnable then) {
+        tapped = then;
+        if (tries == 0) look();
+        else lookSoon(SOON_MS);
+    }
+
+    private static String minutes(long many) { return many + (many == 1 ? " minute" : " minutes"); }
+
+    /** Comes back to Studenv as it was left, or to the page with the timer during a focus session. */
+    private void openStudenv() {
+        // The card stays a moment longer, so the Home screen doesn't flash by.
+        cardSince = SystemClock.uptimeMillis();
+        cardFor = LOOK_ANYWAY_MS;
+        lookSoon(LOOK_ANYWAY_MS);
+        Intent studenv = new Intent(this, StudenvActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (store.focusLeft() > 0) studenv.setAction(Intent.ACTION_VIEW).setData(Uri.parse("https://" + WebRules.HOME + "/dashboard/focus"));
+        try {
+            startActivity(studenv);
+        } catch (RuntimeException e) {
+            // The person can still open it from its icon.
+        }
+    }
+
     private void hideCard() {
+        tapped = null;
         if (card == null) return;
         try {
             ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(card);
@@ -603,6 +809,7 @@ public class AppBlockerService extends AccessibilityService {
         hideCard();
         hidePause();
         if (running == this) running = null;
+        stopSelf();
         // Switched off by the phone or in its settings: say so at once.
         if (!closingForGood) BlockWatch.look(this);
         return super.onUnbind(intent);

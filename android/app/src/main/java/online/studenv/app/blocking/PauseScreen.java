@@ -72,7 +72,7 @@ final class PauseScreen {
     }
 
     void show() {
-        // Takes touches, so the app behind can't be used, but leaves the phone's own buttons and gestures alone.
+        // Takes touches, so the app behind can't be used, but leaves the keys and gestures alone.
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -80,6 +80,7 @@ final class PauseScreen {
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.OPAQUE);
         params.setTitle("Studenv pause");
+        AppBlockerService.cover(params);
         try {
             windows().addView(view, params);
         } catch (RuntimeException e) {

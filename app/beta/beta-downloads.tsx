@@ -2,10 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { downloadPlatform, type DownloadPlatform } from "@/lib/downloads/platform";
+import { RELEASE_FILES } from "@/lib/downloads/release";
 import styles from "./beta.module.css";
-
-// Change the tag here for each new release.
-const RELEASE = "https://github.com/maxroute/studenv/releases/download/v1.0.0-beta.6";
 
 type App = {
   platform: DownloadPlatform;
@@ -87,7 +85,7 @@ export function BetaDownloads() {
             {app.files.length > 0 ? (
               <div className={styles.actions}>
                 {app.files.map(({ label, file }) => (
-                  <a key={file} href={`${RELEASE}/${file}`}>
+                  <a key={file} href={`${RELEASE_FILES}/${file}`}>
                     {label}
                   </a>
                 ))}

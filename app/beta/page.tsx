@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BrandLockup } from "@/components/ui/brand-logo";
+import { RELEASE_NAME } from "@/lib/downloads/release";
 import { BetaDownloads } from "./beta-downloads";
 import styles from "./beta.module.css";
 
@@ -20,7 +21,7 @@ export default function BetaPage() {
         <Link href="/" aria-label="Studenv home">
           <BrandLockup variant="badge" width={32} height={32} textClassName={styles.name} className={styles.brand} />
         </Link>
-        <p className={styles.kicker}>1.0.0 Beta 4 · for testers</p>
+        <p className={styles.kicker}>{RELEASE_NAME} · for testers</p>
         <h1>Get the Studenv app.</h1>
         <p className={styles.intro}>
           You use the same account and see the same work as on the website. The apps need the internet. This is a beta, so
