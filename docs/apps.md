@@ -64,10 +64,12 @@ start. Everything starts off, and choices stay on the phone.
   updated. Facebook hides its names, so it works in English only.
 - **"Something not blocked?"** shares a short report: the phone, what is on, and what
   the last look at each app came to. No addresses and nothing the person chose.
-- **Phones that end cleared apps** (Xiaomi, Oppo, Vivo and others, listed in
-  `KeepGoing.java`): clearing Studenv from the recent apps ends blocking too, while
-  its permission still shows as on. There it stays out of that list while blocking
-  is on ("Hide from recent apps"), and Xiaomi phones are sent once to Autostart.
+- **Phones that end apps** (Xiaomi, Oppo, Vivo and others, listed in `KeepGoing.java`):
+  clearing Studenv from the recent apps ends blocking too, while its permission still
+  shows as on. There it stays out of that list while blocking is on ("Hide from recent
+  apps"), and setting up is a short list (`SetupStep.java`): no battery limits, and on
+  Xiaomi also Autostart and pop-ups from the background. Usage access and "display over
+  other apps" aren't asked for: Accessibility covers both.
 - **The blocked screen** says what was blocked and by whom. While a timed block runs
   it stays for five seconds, with "Open Studenv" and "Close"; the app behind has
   been left by then. The app can't see the website's focus timer, only its own blocks.

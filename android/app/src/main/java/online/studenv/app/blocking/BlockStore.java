@@ -7,6 +7,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 
 /** What the person chose, kept on this phone only. Everything starts off. */
@@ -21,8 +22,6 @@ final class BlockStore {
 
     /** Stay out of the recent apps while blocking is on. */
     static final String HIDE = "hideFromRecents";
-    /** The person has been to the phone's Autostart switch. */
-    static final String AUTOSTART_SEEN = "autostartSeen";
 
     static final String LIST_APPS = "packages";
     static final String LIST_PAUSED = "pausedPackages";
@@ -39,8 +38,10 @@ final class BlockStore {
     }
 
     boolean on(String key) {
-        return prefs.getBoolean(key, TEXTS_THROUGH.equals(key) || (HIDE.equals(key) && KeepGoing.clearingEndsApps()));
+        return prefs.getBoolean(key, TEXTS_THROUGH.equals(key) || (HIDE.equals(key) && KeepGoing.endsApps(this)));
     }
+    /** Who made this phone. Only the test on the emulator ever saves another answer. */
+    String maker() { return prefs.getString("maker", Build.MANUFACTURER).toLowerCase(Locale.ROOT); }
     void set(String key, boolean on) { prefs.edit().putBoolean(key, on).apply(); }
 
     Set<String> list(String key) { return new HashSet<>(prefs.getStringSet(key, Collections.<String>emptySet())); }

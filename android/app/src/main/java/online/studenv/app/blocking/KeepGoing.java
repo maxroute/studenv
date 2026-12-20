@@ -11,7 +11,6 @@ import java.text.DateFormat;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -39,11 +38,9 @@ public class KeepGoing extends Application {
     }
 
     /** Whether this phone's maker is known for ending cleared apps. */
-    static boolean clearingEndsApps() { return MAKERS.contains(Build.MANUFACTURER.toLowerCase(Locale.ROOT)); }
+    static boolean endsApps(BlockStore store) { return MAKERS.contains(store.maker()); }
 
-    static boolean hasAutostart() {
-        return Arrays.asList("xiaomi", "redmi", "poco").contains(Build.MANUFACTURER.toLowerCase(Locale.ROOT));
-    }
+    static boolean xiaomi(BlockStore store) { return Arrays.asList("xiaomi", "redmi", "poco").contains(store.maker()); }
 
     /** Takes Studenv out of the recent apps, or puts it back, to match what is on now. */
     static void apply(Context context) {
@@ -54,18 +51,6 @@ public class KeepGoing extends Application {
             for (ActivityManager.AppTask task : manager.getAppTasks()) task.setExcludeFromRecents(hide);
         } catch (RuntimeException e) {
             // It stays in the list.
-        }
-    }
-
-    /** Xiaomi's "Autostart" for Studenv: TRUE or FALSE, or null where the phone doesn't say. */
-    static Boolean autostart(Context context) {
-        try {
-            Object mode = Class.forName("android.miui.AppOpsUtils")
-                    .getMethod("getApplicationAutoStart", Context.class, String.class)
-                    .invoke(null, context, context.getPackageName());
-            return mode instanceof Integer ? (Integer) mode == 0 : null;
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            return null;
         }
     }
 

@@ -423,6 +423,31 @@ sleep 2; adb exec-out screencap -p > "$SHOTS/setup-3.png"
 open_look --es page reels
 until_ok 10 back_home && pass "and Reels are blocked, with nothing else to set" || fail "and Reels are blocked, with nothing else to set"
 
+echo "--- A phone that ends apps on its own: every step in one list"
+# Pretends to be a Xiaomi phone. Its own settings aren't here, so those two steps open the app's page and can't be switched on.
+choose 0 '<string name="maker">xiaomi</string>'
+adb shell settings put secure enabled_accessibility_services none; until_ok 15 unbound
+adb shell "pidof $APP | xargs -r kill -9"
+adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null; sleep 3
+until_ok 15 tap_text "Block Shorts and Reels"; sleep 1.5; adb exec-out screencap -p > "$SHOTS/steps-1.png"
+until_ok 15 tap_text "Allow"; until_ok 10 in_front com.android.settings && pass "step 1 opens the phone's settings" || fail "step 1 opens the phone's settings"
+sleep 1; adb shell input keyevent KEYCODE_BACK; until_ok 10 in_front BlockingActivity; sleep 1
+until_ok 15 tap_text "Allow"; until_ok 15 tap_text "Continue"; until_ok 10 in_front com.android.settings; sleep 2
+adb shell settings put secure enabled_accessibility_services $SERVICE; adb shell settings put secure accessibility_enabled 1
+until_ok 15 in_front BlockingActivity && pass "step 2 comes back by itself" || fail "step 2 comes back by itself"
+sleep 1; adb exec-out screencap -p > "$SHOTS/steps-2.png"
+until_ok 15 tap_text "Allow"; until_ok 10 in_front com.android.settings; sleep 1; adb shell input keyevent KEYCODE_BACK
+until_ok 10 in_front BlockingActivity; sleep 1; adb exec-out screencap -p > "$SHOTS/steps-3.png"
+until_ok 15 tap_text "Allow"; sleep 2; adb exec-out screencap -p > "$SHOTS/steps-4.png"
+until_ok 15 tap_text "Allow"
+no_limits() { adb shell dumpsys deviceidle whitelist | grep -q "$APP"; }
+until_ok 10 no_limits && pass "step 4 lifts the battery limits" || fail "step 4 lifts the battery limits"
+until_ok 10 in_front BlockingActivity; sleep 2; adb exec-out screencap -p > "$SHOTS/steps-5.png"
+until_ok 10 tap_text "More options" && pass "then the list is done and closes" || fail "then the list is done and closes"
+until_ok 20 bound; sleep 2; open_look --es page reels
+until_ok 10 back_home && pass "and Reels are blocked after the steps" || fail "and Reels are blocked after the steps"
+adb shell dumpsys deviceidle whitelist -$APP > /dev/null
+
 echo "--- A block that has to wait for the permission starts by itself"
 choose 0 "<set name=\"packages\"><string>$TARGET</string></set><set name=\"words\"><string>reddit</string></set>"
 adb shell settings put secure enabled_accessibility_services none; until_ok 15 unbound
