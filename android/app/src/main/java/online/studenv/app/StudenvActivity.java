@@ -58,6 +58,10 @@ public class StudenvActivity extends Activity {
     /** Once the page answers to touch, its data is waited for no longer than this. */
     private static final long DATA_MS = 4000;
     private static final long FOCUS_MS = 3000;
+    /** A page that is there but still doesn't answer to touch by now is loaded once more. */
+    private static final long STUCK_MS = 12_000;
+    /** No page at all by now: the student is told, and can try again. */
+    private static final long NOTHING_MS = 30_000;
 
     /**
      * "" until the page can be used, then "data,x,y,width": whether its data is still on the
@@ -89,6 +93,10 @@ public class StudenvActivity extends Activity {
     private View offline;
     private boolean failed = false;
     private long usableSince = 0;
+    /** When this try at loading the page began, and when its page first appeared (0 until then). */
+    private long tryBegan = 0;
+    private long shownSince = 0;
+    private boolean triedAgain = false;
 
     private View fullscreen;
     private WebChromeClient.CustomViewCallback fullscreenOver;
@@ -181,7 +189,7 @@ public class StudenvActivity extends Activity {
         web.setDownloadListener((address, agent, disposition, type, length) -> save(address, agent, disposition, type));
         screen.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web.loadUrl(url);
-        handler.post(whenReady);
+        look();
         handler.post(focus);
     }
 
@@ -193,29 +201,60 @@ public class StudenvActivity extends Activity {
         }
     }
 
+    /** Starts looking whether the page can be used, for the page that is being loaded now. */
+    private void look() {
+        tryBegan = SystemClock.uptimeMillis();
+        shownSince = 0;
+        usableSince = 0;
+        handler.removeCallbacks(whenReady);
+        handler.post(whenReady);
+    }
+
     private final Runnable whenReady = new Runnable() {
         @Override
         public void run() {
             if (intro == null || web == null || failed) return;
+            // Asks again by the clock, never from the answer: a question that is under way while
+            // one page makes place for the next gets no answer, and the opening would never end.
+            handler.postDelayed(this, LOOK_MS);
             web.evaluateJavascript(ONE_OPENING, null);
-            web.evaluateJavascript(READY, answer -> {
-                if (intro == null || failed) return;
-                String[] said = String.valueOf(answer).replace("\"", "").split(",");
-                if (said.length == 4 && onOurPage()) {
-                    long now = SystemClock.uptimeMillis();
-                    if (usableSince == 0) {
-                        usableSince = now;
-                        Log.i(TAG, "page usable after " + (now - began) + " ms");
-                    }
-                    if (said[0].equals("0") || now - usableSince > DATA_MS) {
-                        intro.leave(Float.parseFloat(said[1]), Float.parseFloat(said[2]), Float.parseFloat(said[3]));
-                        return;
-                    }
+            web.evaluateJavascript(READY, StudenvActivity.this::answered);
+            long now = SystemClock.uptimeMillis();
+            if (usableSince > 0) {
+                if (now - usableSince > DATA_MS + 1000) leave(0, 0, 0);
+            } else if (shownSince > 0 && now - shownSince > STUCK_MS) {
+                Log.w(TAG, "page doesn't answer; " + (triedAgain ? "showing it" : "loading it again"));
+                if (triedAgain) {
+                    leave(0, 0, 0);
+                } else {
+                    triedAgain = true;
+                    web.reload();
+                    look();
                 }
-                handler.postDelayed(this, LOOK_MS);
-            });
+            } else if (shownSince == 0 && now - tryBegan > NOTHING_MS) {
+                Log.w(TAG, "no page");
+                web.stopLoading();
+                fail();
+            }
         }
     };
+
+    private void answered(String answer) {
+        if (intro == null || failed || !onOurPage()) return;
+        String[] said = String.valueOf(answer).replace("\"", "").split(",");
+        if (said.length != 4) return;
+        long now = SystemClock.uptimeMillis();
+        if (usableSince == 0) {
+            usableSince = now;
+            Log.i(TAG, "page usable after " + (now - began) + " ms");
+        }
+        if (said[0].equals("0") || now - usableSince > DATA_MS) leave(Float.parseFloat(said[1]), Float.parseFloat(said[2]), Float.parseFloat(said[3]));
+    }
+
+    private void leave(float x, float y, float size) {
+        handler.removeCallbacks(whenReady);
+        intro.leave(x, y, size);
+    }
 
     /** The animation has folded into the page's logo. */
     private void opened() {
@@ -258,7 +297,10 @@ public class StudenvActivity extends Activity {
         public void onPageStarted(WebView view, String url, Bitmap icon) { tools.join(); }
 
         @Override
-        public void onPageCommitVisible(WebView view, String url) { tools.join(); }
+        public void onPageCommitVisible(WebView view, String url) {
+            tools.join();
+            if (shownSince == 0) shownSince = SystemClock.uptimeMillis();
+        }
 
         @Override
         public void onPageFinished(WebView view, String url) {
@@ -367,7 +409,8 @@ public class StudenvActivity extends Activity {
 
     private void retry(String url) {
         failed = false;
-        usableSince = 0;
+        triedAgain = false;
+        if (intro != null) look();
         if (web == null) {
             load(url == null ? address(getIntent()) : url);
         } else {
