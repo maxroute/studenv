@@ -615,6 +615,7 @@ adb logcat -d > /tmp/opening.txt
 grep "START u0" /tmp/opening.txt | grep -q "$BROWSER" && fail "with no browser in between" || pass "with no browser in between"
 grep -E "Studenv *: |Displayed $APP" /tmp/opening.txt | sed 's/^/NOTE  /' | cut -c1-160
 opened() { adb logcat -d | grep -c "Studenv *: opened after"; }
+test_opened() { [ "$(opened)" -ge 1 ]; }
 until_ok 20 test "$(opened)" -ge 1; [ "$(opened)" = 1 ] && pass "the animation makes way for the page" || fail "the animation makes way for the page"
 studenv_js "navigator.userAgent+' '+('Notification' in window)+' '+('speechSynthesis' in window)" | grep -q "StudenvApp/.* true true" && pass "the page has what a browser would give it" || { fail "the page has what a browser would give it"; studenv_js navigator.userAgent; }
 studenv_js "window.stillHere=1" > /dev/null
@@ -624,6 +625,15 @@ sleep 1; open_studenv; until_ok 5 in_studenv; sleep 1; adb exec-out screencap -p
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3
 [ "$(studenv_js window.stillHere)" = 1 ] && pass "turning the phone loads nothing again" || fail "turning the phone loads nothing again"
 adb exec-out screencap -p > "$SHOTS/turned.png"; adb shell settings put system user_rotation 0; sleep 2
+# A first opening after installing, again and again: once on a real phone the animation never ended.
+stuck=0; slowest=0
+for n in $(seq 1 12); do
+  adb shell pm clear $APP > /dev/null; adb logcat -c; open_studenv
+  until_ok 25 test_opened || { stuck=$((stuck + 1)); adb exec-out screencap -p > "$SHOTS/fail-first-opening-$n.png"; adb logcat -d -s Studenv chromium | tail -15; }
+  took=$(adb logcat -d | sed -n 's/.*Studenv *: opened after \([0-9]*\) ms.*/\1/p' | head -1); [ "${took:-0}" -gt "$slowest" ] && slowest=$took
+done
+echo "NOTE  slowest of 12 first openings: $slowest ms"
+[ $stuck = 0 ] && pass "a first opening always ends" || fail "a first opening always ends ($stuck of 12 didn't)"
 adb shell svc wifi disable; adb shell svc data disable; adb shell input keyevent KEYCODE_HOME; adb shell "pidof $APP | xargs -r kill -9"; sleep 2
 open_studenv; sleep 9; adb exec-out screencap -p > "$SHOTS/no-connection.png"
 adb shell svc wifi enable; adb shell svc data enable
