@@ -118,7 +118,9 @@ public class AppBlockerService extends AccessibilityService {
     /** Waiting behind the card for that page to open: see hasOpened. */
     private boolean opening = false;
     private long openingSince = 0;
-    private String pageBefore;
+    /** The title of the last page that wasn't blocked, and whether an address has been typed since. */
+    private String pageBefore = "";
+    private boolean typed = false;
     private long nextLook = RETRY_MS;
     /** An app we left while it still showed a short video, so it will open there again. */
     private String stuckShorts;
@@ -410,7 +412,6 @@ public class AppBlockerService extends AccessibilityService {
             backFirst = !found.app.equals(stuckBrowser);
             opening = backFirst;
             openingSince = SystemClock.uptimeMillis();
-            pageBefore = page(found);
         }
         if (opening) {
             if (!hasOpened(found)) {
@@ -420,6 +421,7 @@ public class AppBlockerService extends AccessibilityService {
                 return;
             }
             opening = false;
+            typed = false;
             tries = 2;
         }
         // Two tries with Back: the first can land on a page that only leads on to the blocked one.
@@ -448,18 +450,16 @@ public class AppBlockerService extends AccessibilityService {
         long waited = SystemClock.uptimeMillis() - openingSince;
         if (waited < OPENING_LEAST_MS) return false;
         if (waited >= OPENING_MOST_MS) return true;
-        String page = page(found);
-        if (!page.equals(pageBefore)) return true;
+        String page = page(found.window.getRoot());
         // Chrome and its relatives show no web page at all on a new tab.
-        if (page.isEmpty() && "url_bar".equals(Phone.BROWSERS.get(found.app))) return false;
-        AccessibilityNodeInfo root = found.window.getRoot();
-        return root == null || !loading(root, new int[] {MOST_PARTS});
+        if (page.isEmpty()) return !"url_bar".equals(Phone.BROWSERS.get(found.app));
+        // A link's address only shows once its page is there.
+        return !typed || !page.equals(pageBefore);
     }
 
     /** The title of the web page on screen, only to notice that it has changed; "" when there is no page. */
-    private static String page(Found found) {
+    private static String page(AccessibilityNodeInfo root) {
         ArrayDeque<AccessibilityNodeInfo> next = new ArrayDeque<>();
-        AccessibilityNodeInfo root = found.window.getRoot();
         if (root != null) next.add(root);
         for (int seen = 0; seen < MOST_PARTS && !next.isEmpty(); seen++) {
             AccessibilityNodeInfo node = next.remove();
@@ -470,15 +470,6 @@ public class AppBlockerService extends AccessibilityService {
             }
         }
         return "";
-    }
-
-    /** The browser's own progress bar is showing. Never goes into the page itself. */
-    private static boolean loading(AccessibilityNodeInfo node, int[] budget) {
-        if (node == null || --budget[0] < 0 || "android.webkit.WebView".contentEquals(String.valueOf(node.getClassName()))) return false;
-        String id = node.getViewIdResourceName();
-        if (id != null && id.contains("progress") && node.isVisibleToUser()) return true;
-        for (int i = 0; i < node.getChildCount(); i++) if (loading(node.getChild(i), budget)) return true;
-        return false;
     }
 
     /** Puts another page in front, so the browser stays usable instead of being closed again and again. */
@@ -536,6 +527,8 @@ public class AppBlockerService extends AccessibilityService {
         if (match != null) note(app, "site stopped");
         if (match == null) {
             if (app.equals(stuckBrowser)) stuckBrowser = null;
+            pageBefore = page(root);
+            typed = false;
             return null;
         }
         found.site = true;
@@ -597,6 +590,8 @@ public class AppBlockerService extends AccessibilityService {
             return null;
         }
         if (bar.isFocused() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bar.isShowingHintText())) {
+            if (bar.isFocused()) typed = true;
+            else pageBefore = ""; // A new tab.
             note(app, "address bar empty or being typed in");
             return null;
         }
