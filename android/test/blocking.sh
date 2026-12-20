@@ -334,6 +334,20 @@ in_front $TARGET && ! paused && pass "Open opens it" || fail "Open opens it"
 adb shell input keyevent KEYCODE_HOME; sleep 2; launch; sleep 4
 in_front $TARGET && ! paused && pass "coming straight back doesn't pause again" || fail "coming straight back doesn't pause again"
 
+echo "--- The blocked screen leads to Studenv during a block"
+choose 25 "<set name=\"packages\"><string>$TARGET</string></set>"
+adb shell input keyevent KEYCODE_HOME; sleep 1; launch
+spot=""; for n in 1 2 3 4; do spot=$(band $NOT_NOW) && break; done
+if [ -n "$spot" ]; then
+  adb exec-out screencap -p > "$SHOTS/card-buttons.png"; adb shell input tap $spot
+  in_studenv() { front | grep -qE "$APP|$BROWSER"; }
+  until_ok 10 in_studenv && sleep 5 && in_studenv && pass "Open Studenv opens it, and it stays open" || { fail "Open Studenv opens it, and it stays open"; front; }
+  adb exec-out screencap -p > "$SHOTS/opened-studenv.png"
+else
+  fail "the blocked screen has an Open Studenv button"
+fi
+adb shell input keyevent KEYCODE_HOME
+
 echo "--- An alarm in a blocked app"
 choose 0 ""
 adb shell am start -a android.intent.action.SET_TIMER --ei android.intent.extra.alarm.LENGTH 25 --ez android.intent.extra.alarm.SKIP_UI true > /dev/null

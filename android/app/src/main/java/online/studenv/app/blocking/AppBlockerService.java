@@ -5,8 +5,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.Canvas;
-import android.graphics.Color;
+import android.content.pm.ResolveInfo;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.media.AudioAttributes;
@@ -24,7 +23,6 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
-import android.widget.TextView;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -49,6 +47,8 @@ import java.util.Set;
  */
 public class AppBlockerService extends AccessibilityService {
     private static final long CARD_MS = 1500;
+    /** With buttons on it, long enough to read and tap one. */
+    private static final long CARD_BUTTONS_MS = 5000;
     private static final long LOOK_GAP_MS = 200;
     /** How often to look anyway while a browser or a short-video app is open: not every change is reported. */
     private static final long LOOK_ANYWAY_MS = 600;
@@ -85,8 +85,12 @@ public class AppBlockerService extends AccessibilityService {
     private boolean closingForGood = false;
     private boolean lookDue = false;
 
-    private TextView card;
+    private BlockedScreen card;
+    private String cardTitle;
     private long cardSince = 0;
+    private long cardFor = CARD_MS;
+    /** What a tapped button does, once nothing blocked is left behind the card. */
+    private Runnable tapped;
     /** Bounds the card covers; null for the whole screen. */
     private Rect cardBounds;
 
@@ -268,9 +272,12 @@ public class AppBlockerService extends AccessibilityService {
         // Still on screen after stepping back, so Back worked. The address can't tell: a new tab has none.
         if (tries > 0 && stuckBrowser != null && screen.apps.contains(stuckBrowser)) stuckBrowser = null;
         tries = 0;
-        long shown = SystemClock.uptimeMillis() - cardSince;
-        if (card != null && shown < CARD_MS) lookSoon(CARD_MS - shown);
+        long rest = cardFor - (SystemClock.uptimeMillis() - cardSince);
+        Runnable then = tapped;
+        // Looks again on the way, so that a call is never kept waiting behind the card.
+        if (card != null && rest > 0 && then == null && !handsOff) lookSoon(Math.min(rest, LOOK_ANYWAY_MS));
         else hideCard();
+        if (then != null && !handsOff) then.run();
         pauseIfNeeded(screen.apps);
     }
 
@@ -592,35 +599,25 @@ public class AppBlockerService extends AccessibilityService {
      * drawn first: stepping out sooner shows the app closing, and the card late.
      */
     private void showCard(String title, boolean always, Rect bounds, Runnable after) {
-        if (card != null && (bounds == null ? cardBounds == null : bounds.equals(cardBounds))) {
+        if (card != null && title.equals(cardTitle) && (bounds == null ? cardBounds == null : bounds.equals(cardBounds))) {
+            if (tries == 1) cardSince = SystemClock.uptimeMillis();
             after.run();
             return;
         }
-        long since = card != null ? cardSince : SystemClock.uptimeMillis();
+        long since = card != null && tries > 1 ? cardSince : SystemClock.uptimeMillis();
         hideCard();
+        // No time to give for what a switch blocks.
         long minutes = always ? 0 : (store.left() + 59_999) / 60_000;
+        boolean buttons = blockOn && bounds == null;
         boolean[] done = {false};
         Runnable once = () -> {
             if (done[0] || !busy || (blockOn && !store.active())) return;
             done[0] = true;
             after.run();
         };
-        TextView view = new TextView(this) {
-            @Override
-            protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
-                // One frame later, when this one has reached the screen.
-                if (!done[0]) postOnAnimation(() -> handler.post(once));
-            }
-        };
-        // No time to give for what a switch blocks.
-        view.setText(minutes == 0 ? title : title + "\n" + minutes + (minutes == 1 ? " minute" : " minutes") + " left");
-        view.setTextColor(Color.WHITE);
-        view.setTextSize(bounds == null ? 22 : 14);
-        view.setGravity(Gravity.CENTER);
-        int pad = Math.round(16 * getResources().getDisplayMetrics().density);
-        view.setPadding(pad, pad, pad, pad);
-        view.setBackgroundColor(Color.rgb(12, 12, 11));
+        BlockedScreen view = new BlockedScreen(this, title,
+                minutes == 0 ? null : minutes + (minutes == 1 ? " minute" : " minutes") + " left", bounds != null, once,
+                opensInBlockedApp() ? null : () -> tap(this::openStudenv), buttons ? () -> tap(() -> {}) : null);
         // Takes touches, so the app behind can't be used, but leaves the phone's own buttons and gestures alone.
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 bounds == null ? WindowManager.LayoutParams.MATCH_PARENT : bounds.width(),
@@ -641,12 +638,39 @@ public class AppBlockerService extends AccessibilityService {
             return;
         }
         card = view;
+        cardTitle = title;
         cardSince = since;
+        cardFor = buttons ? CARD_BUTTONS_MS : CARD_MS;
         cardBounds = bounds;
         handler.postDelayed(once, DRAW_LIMIT_MS);
     }
 
+    /** At once, or as soon as the blocked thing has been left: opening Studenv sooner would send Back to it. */
+    private void tap(Runnable then) {
+        tapped = then;
+        if (tries == 0) look();
+    }
+
+    private void openStudenv() {
+        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (open == null) return;
+        try {
+            startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            // The person can still open it from its icon.
+        }
+    }
+
+    /** Studenv runs inside the phone's browser, so it can't open while that is blocked. */
+    private boolean opensInBlockedApp() {
+        ResolveInfo usual = getPackageManager().resolveActivity(
+                new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE), 0);
+        return blockedApps.contains("com.android.chrome")
+                || (usual != null && blockedApps.contains(usual.activityInfo.packageName));
+    }
+
     private void hideCard() {
+        tapped = null;
         if (card == null) return;
         try {
             ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(card);

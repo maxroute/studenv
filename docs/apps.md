@@ -68,6 +68,9 @@ start. Everything starts off, and choices stay on the phone.
   `KeepGoing.java`): clearing Studenv from the recent apps ends blocking too, while
   its permission still shows as on. There it stays out of that list while blocking
   is on ("Hide from recent apps"), and Xiaomi phones are sent once to Autostart.
+- **The blocked screen** says what was blocked and by whom. While a timed block runs
+  it stays for five seconds, with "Open Studenv" and "Close"; the app behind has
+  been left by then. The app can't see the website's focus timer, only its own blocks.
 - **Pause before opening**: ten seconds, then a choice. Works without a block;
   coming back within two minutes doesn't pause again.
 - **Rules** are in `WebRules.java`: sites, whole words, an adult-site switch and a
