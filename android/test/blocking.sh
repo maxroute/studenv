@@ -560,8 +560,9 @@ until_ok 15 tap_text "Also in focus sessions"
 until_ok 5 saved withFocusOn && pass "it can be switched on during a block" || { fail "it can be switched on during a block"; }
 until_ok 15 tap_text "Also in focus sessions"; sleep 2
 saved withFocusOn && pass "and not off again until the block ends" || fail "and not off again until the block ends"
+# Not left in front: its page would open again, and rightly say that no session is running there.
+adb shell input keyevent KEYCODE_HOME; sleep 1
 choose 1 "<boolean name=\"withFocusOn\" value=\"true\" /><long name=\"focusUntil\" value=\"$(( ($(adb shell date +%s) + 600) * 1000 ))\" /><set name=\"packages\"><string>$TARGET</string></set>"
-adb shell input keyevent KEYCODE_HOME
 saved byFocus && fail "the block is the person's own at first"
 if until_ok 90 saved byFocus; then
   launch; sleep 1
