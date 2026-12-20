@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { playedByApp } from "@/lib/client/intro";
 import { PublicIntro } from "./app-intro";
 import styles from "./installed-app-intro.module.css";
 
@@ -23,5 +24,5 @@ export function InstalledAppIntro() {
   }, []);
 
   if (installed === null) return <div className={styles.cover} aria-hidden="true" />;
-  return installed ? <PublicIntro /> : null;
+  return installed ? <PublicIntro playedByApp={playedByApp(window.location.search)} /> : null;
 }

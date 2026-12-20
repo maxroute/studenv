@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A stand-in for the Xiaomi app that holds the Autostart list: same names, an empty page. Never shipped. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.miui.securitycenter">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <application android:label="Autostart stand-in">
+        <activity android:name="com.miui.permcenter.autostart.AutoStartManagementActivity" android:exported="true" />
+    </application>
+</manifest>

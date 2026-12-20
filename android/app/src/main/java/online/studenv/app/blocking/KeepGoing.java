@@ -46,6 +46,7 @@ public class KeepGoing extends Application {
     static void apply(Context context) {
         BlockStore store = new BlockStore(context);
         BlockKeeper.match(context, store);
+        AppBlockerService.revive(context);
         boolean hide = store.on(BlockStore.HIDE) && store.wantsWatching();
         try {
             ActivityManager manager = (ActivityManager) context.getSystemService(ACTIVITY_SERVICE);

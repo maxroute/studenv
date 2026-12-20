@@ -5,11 +5,13 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.ActivityManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
@@ -28,7 +30,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import androidx.browser.customtabs.CustomTabsClient;
 import androidx.browser.customtabs.CustomTabsServiceConnection;
 import androidx.browser.customtabs.CustomTabsSession;
-import com.google.androidbrowserhelper.trusted.LauncherActivity;
+import online.studenv.app.OpeningActivity;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -78,6 +80,19 @@ public class AppBlockerService extends AccessibilityService {
 
     /** What the last look at each app came to, for "Something not blocked?". Kept in memory only, with no addresses in it. */
     static final Map<String, String> LAST_LOOK = new HashMap<>();
+
+    /**
+     * Brings the service back where the phone ended it and won't start it again itself. Its
+     * permission is still on then and Android still holds its place, so starting it is enough.
+     */
+    static void revive(Context context) {
+        if (running != null || !Phone.watchingAllowed(context) || !new BlockStore(context).wantsWatching()) return;
+        try {
+            context.startService(new Intent(context, AppBlockerService.class));
+        } catch (RuntimeException e) {
+            // Not allowed from the background just now: the next time Studenv opens.
+        }
+    }
 
     private static void note(String app, String what) {
         LAST_LOOK.put(app, DateFormat.getTimeInstance(DateFormat.MEDIUM).format(new Date()) + ", " + what);
@@ -152,6 +167,13 @@ public class AppBlockerService extends AccessibilityService {
         final Set<String> apps = new HashSet<>();
         /** An app is there whose pages have to be followed. */
         boolean pages;
+    }
+
+    /** Only revive starts it this way. Once Android has connected it, or hasn't, it needn't stay started. */
+    @Override
+    public int onStartCommand(Intent intent, int flags, int id) {
+        handler.postDelayed(this::stopSelf, 5000);
+        return START_NOT_STICKY;
     }
 
     @Override
@@ -346,7 +368,7 @@ public class AppBlockerService extends AccessibilityService {
     /** Leaves the short video, not the app: back to where it was opened, or to another tab. */
     private void leaveShorts(Found found) {
         int step = tries;
-        showCard(found.label, found.always, null, () -> {
+        showCard(found.app, found.label, found.always, null, () -> {
             if (step == 1 && !found.app.equals(stuckShorts)) {
                 // Usually lands on the app's own feed. If that closes the app instead, it
                 // will open at the same video again: remember that.
@@ -394,7 +416,7 @@ public class AppBlockerService extends AccessibilityService {
         // Back returns to where the app was opened from; Home is for one that keeps coming back.
         // A small window that survives both stays covered until it is closed.
         int step = tries;
-        showCard(found.label + " is blocked", found.always, step <= 2 ? null : bounds, () -> {
+        showCard(found.app, found.label + " is blocked", found.always, step <= 2 ? null : bounds, () -> {
             if (isPictureInPicture(found.window)) {
                 AccessibilityNodeInfo root = found.window.getRoot();
                 if (root != null) root.performAction(AccessibilityNodeInfo.ACTION_DISMISS);
@@ -417,7 +439,7 @@ public class AppBlockerService extends AccessibilityService {
             if (!hasOpened(found)) {
                 tries = 1;
                 nextLook = OPENING_MS;
-                showCard(found.label, found.always, null, () -> {});
+                showCard(found.app, found.label, found.always, null, () -> {});
                 return;
             }
             opening = false;
@@ -426,7 +448,7 @@ public class AppBlockerService extends AccessibilityService {
         }
         // Two tries with Back: the first can land on a page that only leads on to the blocked one.
         int step = backFirst ? tries - 3 : tries;
-        showCard(found.label, found.always, null, () -> {
+        showCard(found.app, found.label, found.always, null, () -> {
             if (step <= 0) {
                 // If this closes the browser, the blocked page is still in its tab: remember that.
                 stuckBrowser = found.app;
@@ -669,7 +691,7 @@ public class AppBlockerService extends AccessibilityService {
      * Covers the screen (or a small window), then runs "after". The card has to be
      * drawn first: stepping out sooner shows the app closing, and the card late.
      */
-    private void showCard(String title, boolean always, Rect bounds, Runnable after) {
+    private void showCard(String app, String title, boolean always, Rect bounds, Runnable after) {
         if (card != null && title.equals(cardTitle) && (bounds == null ? cardBounds == null : bounds.equals(cardBounds))) {
             if (tries == 1) cardSince = SystemClock.uptimeMillis();
             after.run();
@@ -677,6 +699,12 @@ public class AppBlockerService extends AccessibilityService {
         }
         long since = card != null && tries > 1 ? cardSince : SystemClock.uptimeMillis();
         hideCard();
+        Drawable icon = null;
+        try {
+            icon = getPackageManager().getApplicationIcon(app);
+        } catch (PackageManager.NameNotFoundException e) {
+            // Then Studenv's own.
+        }
         // No time to give for what a switch blocks.
         long minutes = always ? 0 : (store.left() + 59_999) / 60_000;
         long focus = (store.focusLeft() + 59_999) / 60_000;
@@ -688,9 +716,9 @@ public class AppBlockerService extends AccessibilityService {
             done[0] = true;
             after.run();
         };
-        BlockedScreen view = new BlockedScreen(this, title,
+        BlockedScreen view = new BlockedScreen(this, title, icon,
                 focus > 0 ? minutes(focus) + " left in your focus session" : minutes == 0 ? null : minutes(minutes) + " left", bounds != null, once,
-                opensInBlockedApp() ? null : () -> tap(this::openStudenv), buttons ? () -> tap(this::hideCard) : null);
+                opensInBlockedApp() ? null : () -> tap(this::openStudenv), focus > 0, buttons ? () -> tap(this::hideCard) : null);
         // Takes touches, so the app behind can't be used, but leaves the phone's own buttons and gestures alone.
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 bounds == null ? WindowManager.LayoutParams.MATCH_PARENT : bounds.width(),
@@ -771,14 +799,19 @@ public class AppBlockerService extends AccessibilityService {
             // Already open: back to it as it was, with nothing to load.
             for (ActivityManager.AppTask task : ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getAppTasks()) {
                 Intent root = task.getTaskInfo().baseIntent;
-                if (root.getComponent() == null || !LauncherActivity.class.getName().equals(root.getComponent().getClassName())) continue;
+                if (root.getComponent() == null || !opensStudenv(root.getComponent().getClassName())) continue;
                 task.moveToFront();
                 return;
             }
-            startActivity(new Intent(Intent.ACTION_VIEW, studenv(), this, LauncherActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            startActivity(new Intent(Intent.ACTION_VIEW, studenv(), this, OpeningActivity.class)
+                    .putExtra(OpeningActivity.AT_ONCE, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (RuntimeException e) {
             // The person can still open it from its icon.
         }
+    }
+
+    private static boolean opensStudenv(String activity) {
+        return activity.equals(OpeningActivity.class.getName()) || activity.equals(OpeningActivity.ICON);
     }
 
     /** Studenv runs inside the phone's browser, so it can't open while that is blocked. */
@@ -814,6 +847,7 @@ public class AppBlockerService extends AccessibilityService {
         hideCard();
         hidePause();
         if (running == this) running = null;
+        stopSelf();
         // Switched off by the phone or in its settings: say so at once.
         if (!closingForGood) BlockWatch.look(this);
         return super.onUnbind(intent);

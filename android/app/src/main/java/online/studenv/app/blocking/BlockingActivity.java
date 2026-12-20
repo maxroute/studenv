@@ -80,6 +80,7 @@ public class BlockingActivity extends Activity {
     private String choosing = null;
     private String appSearch = "";
     private long openedAt = 0;
+    private boolean triedAutostart = false;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -168,7 +169,6 @@ public class BlockingActivity extends Activity {
         if (AppBlockerService.running != null) AppBlockerService.running.refresh();
         BlockWatch.look(this);
         KeepGoing.apply(this);
-        KeepGoing.apply(this);
         build();
     }
 
@@ -240,14 +240,16 @@ public class BlockingActivity extends Activity {
     /** The one thing that stops blocking from working right now, with a button that fixes it. */
     private void problems() {
         boolean wanted = startAfter > 0 || store.wantsWatching();
+        if (wanted && Phone.watchingAllowed(this) && AppBlockerService.running == null && System.currentTimeMillis() - openedAt > 3000) {
+            problem(card(), "Blocking is off right now: your phone stopped it. On the next screen, switch Studenv off, then on again.", "Turn it back on", v -> openAccessibility());
+            // Gone by itself if the phone does bring it back.
+            handler.postDelayed(rebuild, 3000);
+        }
         List<SetupStep> left = SetupStep.left(this);
         if (wanted && !left.isEmpty()) {
             boolean works = Phone.watchingAllowed(this);
             String steps = left.size() == 1 ? "One step left" : left.size() + " steps left";
             problem(card(), steps + (works ? ", so your phone doesn't stop blocking." : " before Studenv can block."), "Finish setup", v -> setUp());
-        }
-        if (wanted && Phone.watchingAllowed(this) && AppBlockerService.running == null && System.currentTimeMillis() - openedAt > 3000) {
-            problem(card(), "Your phone stopped Studenv. Switch it off and on again to restart it.", "Open settings", v -> openAccessibility());
         }
         if (store.on(BlockStore.NOTIFICATIONS) && !Phone.notificationsAllowed(this)) {
             problem(card(), "Allow Studenv to hold notifications.", "Allow",
@@ -500,8 +502,11 @@ public class BlockingActivity extends Activity {
             text(into, step.title, 18, Color.WHITE, true);
             text(into, step.why, 13, SOFT, false);
             text(into, step.how, 15, Color.WHITE, false);
+            if (step == SetupStep.AUTOSTART && triedAutostart) {
+                text(into, "Still off. If that list didn't open: open your phone's Security app, tap Permissions, then Autostart, and switch Studenv on.", 14, AMBER, false);
+            }
             LinearLayout row = new LinearLayout(this);
-            row.addView(button("Allow", true, v -> allow(step)));
+            row.addView(button(step == SetupStep.AUTOSTART ? "Open Autostart" : "Allow", true, v -> allow(step)));
             into.addView(row);
             if (step != SetupStep.ACCESSIBILITY) {
                 row.addView(button("Skip", false, v -> {
@@ -533,9 +538,27 @@ public class BlockingActivity extends Activity {
                 appSettings();
             }
         } else {
-            // On Xiaomi phones the Autostart switch is on the app's own page.
-            appSettings();
+            triedAutostart = true;
+            openAutostart();
         }
+    }
+
+    /** Xiaomi's list of apps that may start by themselves. Newer phones no longer have the switch on the app's own page. */
+    private void openAutostart() {
+        Intent[] ways = {
+                new Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+                new Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT),
+        };
+        for (Intent way : ways) {
+            try {
+                startActivity(way);
+                Toast.makeText(this, "Scroll down to Studenv and switch it on.", Toast.LENGTH_LONG).show();
+                return;
+            } catch (RuntimeException e) {
+                // Not on this version: the next one.
+            }
+        }
+        appSettings();
     }
 
     private void finishSetup() {

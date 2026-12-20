@@ -15,7 +15,8 @@ enum SetupStep {
     POPUP("Open from the background", "So Studenv can bring you back here, and open from the blocked screen.",
             "Switch on \u201cDisplay pop-up windows while running in the background\u201d."),
     ACCESSIBILITY("Accessibility", "So Studenv can see when something you blocked opens.", "Find Studenv in the list and switch it on."),
-    AUTOSTART("Autostart", "So your phone can start blocking again if it ever stops it.", "Switch on \u201cAutostart\u201d."),
+    AUTOSTART("Autostart", "Without it, clearing your recent apps switches blocking off.",
+            "In the list that opens, scroll down to Studenv and switch it on. You'll come straight back here."),
     BATTERY("No battery limits", "So your phone doesn't switch blocking off to save battery.", "Tap \u201cAllow\u201d.");
 
     private static final int XIAOMI_AUTOSTART = 10008;

@@ -27,18 +27,18 @@ function useOncePerLoad() {
 }
 
 /** Plays each time the signed-in app is opened or reloaded, while its data loads. */
-export function AppIntro() {
+export function AppIntro({ playedByApp = false }: { playedByApp?: boolean }) {
   const { active, finish } = useOncePerLoad();
-  return active ? <SignedInIntro onDone={finish} /> : null;
+  return active ? <SignedInIntro fromHold={playedByApp} onDone={finish} /> : null;
 }
 
 /** The same on the public home page, where there is no data to wait for. */
-export function PublicIntro() {
+export function PublicIntro({ playedByApp = false }: { playedByApp?: boolean }) {
   const { active, finish } = useOncePerLoad();
-  return active ? <Intro ready onDone={finish} /> : null;
+  return active ? <Intro ready fromHold={playedByApp} onDone={finish} /> : null;
 }
 
-function SignedInIntro({ onDone }: { onDone: () => void }) {
+function SignedInIntro({ fromHold, onDone }: { fromHold: boolean; onDone: () => void }) {
   const router = useRouter();
   const ready = useIntroPreload();
 
@@ -46,7 +46,7 @@ function SignedInIntro({ onDone }: { onDone: () => void }) {
     for (const screen of MAIN_SCREENS) router.prefetch(screen);
   }, [router]);
 
-  return <Intro ready={ready} onDone={onDone} />;
+  return <Intro ready={ready} fromHold={fromHold} onDone={onDone} />;
 }
 
 /** The app's sidebar and phone top bar, and the public home page's header. */
@@ -63,7 +63,8 @@ function visibleLogo(): DOMRect | null {
   return null;
 }
 
-function Intro({ ready, onDone }: { ready: boolean; onDone: () => void }) {
+/** fromHold: it has been played up to there already, so it only waits and makes way. */
+function Intro({ ready, fromHold, onDone }: { ready: boolean; fromHold: boolean; onDone: () => void }) {
   const dataReady = useRef(ready);
   dataReady.current = ready;
   const root = useRef<HTMLDivElement>(null);
@@ -84,7 +85,7 @@ function Intro({ ready, onDone }: { ready: boolean; onDone: () => void }) {
 
   useEffect(() => {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let frame = still ? INTRO_STILL_FRAME : 0;
+    let frame = still ? INTRO_STILL_FRAME : fromHold ? INTRO_HOLD_FRAME : 0;
     let last: number | null = null;
     let request = 0;
     let leaving = 0;
@@ -143,15 +144,16 @@ function Intro({ ready, onDone }: { ready: boolean; onDone: () => void }) {
     };
 
     if (still) holdStill();
-    else request = window.requestAnimationFrame(step);
+    else if (fromHold) paint();
+    if (!still) request = window.requestAnimationFrame(step);
     return () => {
       window.cancelAnimationFrame(request);
       window.clearTimeout(leaving);
     };
-  }, []);
+  }, [fromHold]);
 
   return (
-    <div ref={root} className={styles.intro} role="status" aria-label="Opening Studenv">
+    <div ref={root} className={fromHold ? `${styles.intro} ${styles.fromHold}` : styles.intro} role="status" aria-label="Opening Studenv">
       <div ref={field} className={styles.field} />
       <div ref={text} className={styles.text} aria-hidden="true">
         <div ref={roll} className={styles.roll}>
@@ -176,7 +178,7 @@ function Intro({ ready, onDone }: { ready: boolean; onDone: () => void }) {
               <path key={d} className={loader.head} d={d} />
             ))}
           </g>
-          <circle ref={dot} className={loader.dot} cx="141" cy="141" r="121" />
+          <circle ref={dot} className={loader.dot} cx="141" cy="141" r={fromHold ? 17 : 121} />
         </svg>
       </div>
       <div className={styles.grain} aria-hidden="true" />

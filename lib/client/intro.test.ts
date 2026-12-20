@@ -10,6 +10,7 @@ import {
   introFrame,
   logoDisc,
   nextFrame,
+  playedByApp,
 } from "./intro";
 
 const target = logoDisc({ left: 20, top: 10, width: 20, height: 20 });
@@ -17,6 +18,13 @@ const at = (f: number) => introFrame(f, 1440, 900, target);
 
 test("the app's logo is measured to the middle of its disc", () => {
   assert.deepEqual(target, { x: 30, y: 20, size: 19.4 });
+});
+
+test("the Android app's page is known by its address, signed in or out", () => {
+  assert.ok(playedByApp("/dashboard?from=app"));
+  assert.ok(playedByApp("/dashboard/focus?a=1&from=app&b=2"));
+  assert.ok(playedByApp("?callbackUrl=%2Fdashboard%3Ffrom%3Dapp"));
+  for (const other of [null, "", "/dashboard", "/dashboard?from=apple", "/dashboard?xfrom=app"]) assert.ok(!playedByApp(other), String(other));
 });
 
 test("it opens larger than the screen and covers it", () => {

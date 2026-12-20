@@ -31,7 +31,7 @@ until_ok() {
 }
 in_front() { front | grep -q "$1"; }
 not_in_front() { ! front | grep -q "$1"; }
-address_has() { address | grep -q "$1"; }
+address_has() { address | grep -qE "$1"; }
 bound() { adb shell dumpsys accessibility | grep -i "bound services" | grep -q "Studenv"; }
 
 # settings <minutes left, or 0> <extra xml>: writes the choices the screen would save.
@@ -225,15 +225,15 @@ fi
 kill $slow_server
 
 echo "--- Shorts and Reels: an app with Instagram's screen names"
-build_lookalike() {
-  local from tools platform out=/tmp/lookalike
-  from=$(dirname "$0")/lookalike
+build_lookalike() { # build_lookalike <folder beside this file>
+  local from tools platform out=/tmp/$1
+  from=$(dirname "$0")/$1
   tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
   platform=$(ls -d "$ANDROID_HOME"/platforms/android-3[4-9]* | sort -V | head -1)/android.jar
   rm -rf $out && mkdir -p $out/classes $out/gen \
-    && "$tools/aapt2" compile --dir "$from/res" -o $out/res.zip \
-    && "$tools/aapt2" link -I "$platform" --manifest "$from/AndroidManifest.xml" --java $out/gen -o $out/app.apk $out/res.zip \
-    && javac -nowarn --release 11 -cp "$platform" -d $out/classes "$from/Main.java" $(find $out/gen -name '*.java') \
+    && { [ ! -d "$from/res" ] || "$tools/aapt2" compile --dir "$from/res" -o $out/res.zip; } \
+    && "$tools/aapt2" link -I "$platform" --manifest "$from/AndroidManifest.xml" --java $out/gen -o $out/app.apk $(ls $out/res.zip 2> /dev/null) \
+    && javac -nowarn --release 11 -cp "$platform" -d $out/classes "$from"/*.java $(find $out/gen -name '*.java') \
     && "$tools/d8" --min-api 26 --lib "$platform" --output $out $(find $out/classes -name '*.class') \
     && (cd $out && zip -q app.apk classes.dex) \
     && "$tools/zipalign" -f 4 $out/app.apk $out/aligned.apk \
@@ -245,7 +245,7 @@ LOOK=com.instagram.android
 page_is() { adb logcat -d -s Lookalike:I | grep -o "page [a-z]*" | tail -1 | grep -q "page $1"; }
 open_look() { adb shell am start -S -n $LOOK/lookalike.Main "$@" > /dev/null; }
 back_home() { in_front $LOOK && page_is home; }
-if build_lookalike > /tmp/lookalike.log 2>&1; then
+if build_lookalike lookalike > /tmp/lookalike.log 2>&1; then
   choose 25 '<boolean name="shortsOn" value="true" />'
   open_look; sleep 5
   back_home && pass "the rest of the app stays open" || fail "the rest of the app stays open"
@@ -446,7 +446,9 @@ until_ok 15 tap_text "Allow"; until_ok 15 tap_text "Continue"; until_ok 10 in_fr
 adb shell settings put secure enabled_accessibility_services $SERVICE; adb shell settings put secure accessibility_enabled 1
 until_ok 15 in_front BlockingActivity && pass "step 2 comes back by itself" || fail "step 2 comes back by itself"
 sleep 1; adb exec-out screencap -p > "$SHOTS/steps-2.png"
-until_ok 15 tap_text "Allow"; until_ok 10 in_front com.android.settings; sleep 1; adb shell input keyevent KEYCODE_BACK
+build_lookalike autostart > /tmp/autostart.log 2>&1 || { fail "the stand-in for Xiaomi's settings builds"; tail -20 /tmp/autostart.log; }
+until_ok 15 tap_text "Open Autostart"; until_ok 10 in_front AutoStartManagementActivity && pass "step 3 opens the list with the Autostart switch" || { fail "step 3 opens the list with the Autostart switch"; front; }
+sleep 1; adb exec-out screencap -p > "$SHOTS/steps-autostart.png"; adb shell input keyevent KEYCODE_BACK; adb uninstall com.miui.securitycenter > /dev/null
 until_ok 10 in_front BlockingActivity; sleep 1; adb exec-out screencap -p > "$SHOTS/steps-3.png"
 until_ok 15 tap_text "Allow"; sleep 2; adb exec-out screencap -p > "$SHOTS/steps-4.png"
 until_ok 15 tap_text "Allow"
@@ -491,6 +493,20 @@ until_ok 15 back_home && pass "and blocks again" || fail "and blocks again"
 choose 0 '<string name="maker">xiaomi</string>'
 no_keeper() { ! keeper; }
 until_ok 15 no_keeper && pass "with nothing on it isn't kept running" || fail "with nothing on it isn't kept running"
+
+echo "--- A phone that won't start it again: opening Studenv does"
+choose 0 '<boolean name="shortsOn" value="true" />'
+adb shell input keyevent KEYCODE_HOME
+end() { adb shell "pidof $APP | xargs -r kill -9"; }
+# Each time it is ended, Android waits four times longer before starting it again: 1 s, 4 s, 16 s, 64 s.
+for n in 1 2 3; do end; until_ok 5 unbound; until_ok 60 bound; done
+end; until_ok 5 unbound; sleep 5
+unbound && pass "the phone leaves it off" || fail "the phone leaves it off"
+adb shell am start -n $APP/.blocking.BlockingActivity > /dev/null
+until_ok 8 bound && pass "opening Studenv turns blocking back on" || { fail "opening Studenv turns blocking back on"; adb shell dumpsys activity services $APP | head -40; }
+sleep 8; bound && pass "and it stays on" || fail "and it stays on"
+open_look --es page reels
+until_ok 15 back_home && pass "and Reels are blocked again" || fail "and Reels are blocked again"
 
 echo "--- A focus session on the website"
 focus() { adb shell am start -a android.intent.action.VIEW -d "'studenv://focus$1'" > /dev/null; sleep 2; }
@@ -541,6 +557,18 @@ adb shell monkey -p $APP -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1;
 front | grep -qE "$APP|$BROWSER" && pass "its icon still opens it" || { fail "its icon still opens it"; front; }
 choose 0 '<boolean name="hideFromRecents" value="true" />'
 open_both too; until_ok 5 listed && pass "and it is back in the list afterwards" || fail "and it is back in the list afterwards"
+
+echo "--- Opening Studenv when nothing is running yet"
+choose 0 ""
+for task in $(adb shell dumpsys activity recents | grep -oE "#[0-9]+ type=standard A=[0-9]+:($APP|$BROWSER)" | grep -oE "^#[0-9]+" | tr -d '#' | sort -u); do adb shell am stack remove $task > /dev/null 2>&1; done
+adb shell input keyevent KEYCODE_HOME; adb shell "am kill $BROWSER; pidof $APP | xargs -r kill -9; pidof $BROWSER | xargs -r kill -9"; sleep 3
+# Recorded by the phone itself, so that looking doesn't slow it down.
+adb shell screenrecord --time-limit 16 /sdcard/opening.mp4 & film=$!
+sleep 2; adb shell am start -n $APP/com.google.androidbrowserhelper.trusted.LauncherActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null
+wait $film; adb pull /sdcard/opening.mp4 "$SHOTS/opening.mp4" > /dev/null
+in_front $BROWSER && pass "the website opens after the animation" || { fail "the website opens after the animation"; front; }
+address_has "from(=|%3D)app" && pass "and knows that it was played" || { fail "and knows that it was played"; echo "NOTE  at: $(address)"; }
+adb logcat -d | grep -E "START u0|Displayed (online|com.android.chrome)" | tail -8 | sed 's/^/NOTE  /' | cut -c1-220
 
 echo "--- After the block"
 choose 0 "<boolean name=\"appsOn\" value=\"true\" /><set name=\"packages\"><string>$TARGET</string></set>"

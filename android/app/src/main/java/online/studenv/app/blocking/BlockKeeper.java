@@ -59,6 +59,7 @@ public class BlockKeeper extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        AppBlockerService.revive(this);
         handler.removeCallbacks(check);
         handler.postDelayed(check, START_MS + 500);
         return START_STICKY;
@@ -70,6 +71,7 @@ public class BlockKeeper extends Service {
             stopSelf();
             return;
         }
+        AppBlockerService.revive(this);
         if (stopped() != saysStopped) ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(NOTE, note());
         handler.postDelayed(check, CHECK_MS);
     }
@@ -90,7 +92,7 @@ public class BlockKeeper extends Service {
         }
         return note.setSmallIcon(saysStopped ? android.R.drawable.stat_sys_warning : android.R.drawable.ic_lock_idle_lock)
                 .setContentTitle(saysStopped ? "Blocking has stopped" : "Blocking is on")
-                .setContentText(saysStopped ? "Your phone stopped it. Tap to start it again." : "Keeps your phone from stopping it.")
+                .setContentText(saysStopped ? "Your phone stopped it. Tap to turn it back on." : "Keeps your phone from stopping it.")
                 .setContentIntent(PendingIntent.getActivity(this, 1, new Intent(this, BlockingActivity.class), PendingIntent.FLAG_IMMUTABLE))
                 .setOngoing(true)
                 .setShowWhen(false)

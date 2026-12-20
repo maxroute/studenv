@@ -1,5 +1,6 @@
 import React from "react";
 import { AppIntro } from "@/components/intro/app-intro";
+import { playedByApp } from "@/lib/client/intro";
 import { auth } from "@/lib/auth/auth.config";
 import { REQUEST_PATH_HEADER, signInPageFor } from "@/lib/auth/signed-in-redirect";
 import { headers } from "next/headers";
@@ -27,7 +28,7 @@ export default async function DashboardLayout({
   return (
     <div className={`${instrumentSans.variable} ${instrumentSerif.variable}`}>
       <DashboardLayoutClient>{children}</DashboardLayoutClient>
-      <AppIntro />
+      <AppIntro playedByApp={playedByApp(headers().get(REQUEST_PATH_HEADER))} />
     </div>
   );
 }
